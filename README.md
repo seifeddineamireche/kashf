@@ -1,7 +1,7 @@
 # kashf
 
 [![CI](https://github.com/seifeddineamireche/kashf/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/kashf/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/kashf)](https://www.npmjs.com/package/kashf)
+[![npm](https://img.shields.io/npm/v/@seifeddineamireche/kashf)](https://www.npmjs.com/package/@seifeddineamireche/kashf)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 kashf checks what a payment provider paid you against your own orders. It is a TypeScript library with zero runtime
@@ -27,7 +27,7 @@ It finds:
 ## Install
 
 ```sh
-npm install kashf
+npm install @seifeddineamireche/kashf
 ```
 
 Node.js 20 or later. ESM only.
@@ -35,7 +35,7 @@ Node.js 20 or later. ESM only.
 ## Quick start
 
 ```ts
-import { reconcile } from 'kashf';
+import { reconcile } from '@seifeddineamireche/kashf';
 
 const result = reconcile({
   // Your own records, in halalas: a sale is positive, a refund negative.
@@ -76,7 +76,7 @@ The report says 912.02 SAR, your bank received 862.02 SAR.
 Tabby sends an Excel file with every payout. Open it with any spreadsheet library and pass the rows as arrays of cells:
 
 ```ts
-import { readTabbyRows, reconcile } from 'kashf';
+import { readTabbyRows, reconcile } from '@seifeddineamireche/kashf';
 
 const report = readTabbyRows(rows); // rows: unknown[][], the whole sheet "SR"
 const result = reconcile({ report, orders, rates, received });
@@ -96,7 +96,7 @@ is not, `bank_amount` shows it.
 ## Moyasar
 
 ```ts
-import { readMoyasarSettlement, reconcile } from 'kashf';
+import { readMoyasarSettlement, reconcile } from '@seifeddineamireche/kashf';
 
 // settlement: one entry of GET /settlements
 // lines: the entries of GET /settlements/:id/lines, of all pages

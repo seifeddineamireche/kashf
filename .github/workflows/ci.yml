@@ -57,4 +57,4 @@ jobs:
           cd "$TMP_DIR"
           npm init -y >/dev/null
           npm install --no-audit --no-fund "./$TARBALL"
-          node --input-type=module -e "import { reconcile, readTabbyCsv, readMoyasarSettlement } from 'kashf'; if (typeof reconcile !== 'function' || typeof readTabbyCsv !== 'function' || typeof readMoyasarSettlement !== 'function') process.exit(1); console.log('import ok');"
+          node --input-type=module -e "import { reconcile, readTabbyCsv, readMoyasarSettlement } from '@seifeddineamireche/kashf'; if (typeof reconcile !== 'function' || typeof readTabbyCsv !== 'function' || typeof readMoyasarSettlement !== 'function') process.exit(1); console.log('import ok');"
