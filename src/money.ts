@@ -1,0 +1,63 @@
+import { KashfError } from './errors.js';
+
+/**
+ * Decimals of each currency (ISO 4217). A currency that is not listed is refused rather than guessed,
+ * because a wrong number of decimals makes every amount 10 or 100 times too large or too small.
+ */
+export const CURRENCY_DECIMALS: Readonly<Record<string, number>> = {
+  AED: 2,
+  BHD: 3,
+  DZD: 2,
+  EGP: 2,
+  EUR: 2,
+  GBP: 2,
+  IQD: 3,
+  JOD: 3,
+  KWD: 3,
+  LYD: 3,
+  MAD: 2,
+  OMR: 3,
+  QAR: 2,
+  SAR: 2,
+  TND: 3,
+  USD: 2
+};
+
+export function currencyDecimals(currency: string): number {
+  const decimals = Object.hasOwn(CURRENCY_DECIMALS, currency) ? CURRENCY_DECIMALS[currency] : undefined;
+  if (decimals === undefined) throw new KashfError(`unknown currency ${JSON.stringify(currency)}`);
+  return decimals;
+}
+
+/** Minor units as text: (120050, 'SAR') gives "1200.50" and (1500, 'KWD') gives "1.500". */
+export function formatAmount(minor: number, currency: string): string {
+  const decimals = currencyDecimals(currency);
+  if (!Number.isSafeInteger(minor)) throw new KashfError(`${minor} is not a whole number of minor units`);
+  const digits = String(Math.abs(minor)).padStart(decimals + 1, '0');
+  return `${minor < 0 ? '-' : ''}${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`;
+}
+
+const AMOUNT = /^([-\u2212]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?$/;
+
+/**
+ * An amount from a file to minor units: "1,200.50" in SAR gives 120050. Text with more decimals than the
+ * currency has is refused. A number is rounded, because spreadsheet cells hold values like 4495.790000000001.
+ */
+export function parseAmount(value: string | number, currency: string): number {
+  const decimals = currencyDecimals(currency);
+  let minor: number;
+  if (typeof value === 'number') {
+    // toFixed(6) first, so that 1.005 (stored as 1.00499999999999989…) rounds like the number on the screen.
+    minor = Math.sign(value) * Math.round(Number(`${Math.abs(value).toFixed(6)}e${decimals}`));
+  } else {
+    const match = AMOUNT.exec(value.trim());
+    const fraction = (match?.[3] ?? '').replace(/0+$/, '');
+    if (!match || fraction.length > decimals) {
+      throw new KashfError(`${JSON.stringify(value)} is not an amount in ${currency}`);
+    }
+    minor = Number(match[2]!.replaceAll(',', '') + fraction.padEnd(decimals, '0'));
+    if (match[1]) minor = -minor;
+  }
+  if (!Number.isSafeInteger(minor)) throw new KashfError(`${JSON.stringify(value)} is not an amount in ${currency}`);
+  return minor || 0;
+}

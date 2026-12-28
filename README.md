@@ -1,0 +1,216 @@
+# kashf
+
+[![CI](https://github.com/seifeddineamireche/kashf/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/kashf/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+kashf checks what a payment provider paid you against your own orders. It is a TypeScript library with zero runtime
+dependencies, and it reads the settlement reports of **Tabby** and **Moyasar**. Reports of other providers work too, if
+you map their columns yourself.
+
+It finds:
+
+- sales that are missing from the report, or paid with another amount;
+- refunds that you did not make, or that were deducted twice;
+- fees above your contract, and VAT that does not fit the fee;
+- lines and totals that do not add up;
+- a bank transfer that is smaller than the report says.
+
+> **Unofficial.** kashf is not made, endorsed or supported by Tabby or Moyasar. The readers were written from their public
+> documentation and tested with the sample figures in it. They have **not yet been tested with a real merchant's report**
+> (see [Limits](#limits)). An issue is a reason to ask your provider, not a proof.
+
+كشف: مكتبة TypeScript مفتوحة المصدر وبدون اعتماديات، تقارن ما دفعته لك بوابة الدفع (تابي، ميسر أو غيرهما) مع طلباتك:
+مبيعات ناقصة، مبالغ معادة خُصمت مرتين، عمولة أعلى من عقدك، ضريبة خاطئة، أو تحويل بنكي أقل من التقرير. كل ملاحظة مكتوبة
+بالعربية والإنجليزية. المكتبة غير رسمية وغير تابعة لأي بوابة دفع.
+
+## Install
+
+kashf is not on npm yet. Until the first release, build it from source (Node.js 20 or later):
+
+```sh
+git clone https://github.com/seifeddineamireche/kashf.git
+cd kashf
+npm ci
+npm run build
+```
+
+After the first release it will be `npm install kashf`. ESM only.
+
+## Quick start
+
+```ts
+import { reconcile } from 'kashf';
+
+const result = reconcile({
+  // Your own records, in halalas: a sale is positive, a refund negative.
+  orders: [
+    { ref: '1001', amount: 100000 },
+    { ref: '1002', amount: 60000 }
+  ],
+  // What the provider says. The readers below build this for you.
+  report: {
+    currency: 'SAR',
+    lines: [{ ref: '1001', amount: 100000, fee: 7650, vat: 1148, net: 91202 }]
+  },
+  // Your contract: 5.99% + 1.50 SAR, and 15% VAT on the fee.
+  rates: { percent: 5.99, fixed: 150, vatPercent: 15 },
+  // What arrived in the bank.
+  received: 86202
+});
+
+for (const issue of result.issues) console.log(issue.message.en);
+```
+
+```text
+Order 1002: the sale of 600.00 SAR is not in the report.
+Order 1001: the fee is 76.50 SAR, your rates give 61.40 SAR. With VAT the difference is 17.37 SAR.
+The report says 912.02 SAR, your bank received 862.02 SAR.
+```
+
+`issue.message.ar` has the same text in Arabic:
+
+```text
+الطلب 1002: عملية بيع بمبلغ 600.00 SAR غير موجودة في التقرير.
+الطلب 1001: العمولة 76.50 SAR، وحسب عقدك 61.40 SAR. الفرق مع الضريبة 17.37 SAR.
+التقرير يقول 912.02 SAR، ووصل إلى البنك 862.02 SAR.
+```
+
+## Tabby
+
+Tabby sends an Excel file with every payout. Open it with any spreadsheet library and pass the rows as arrays of cells:
+
+```ts
+import { readTabbyRows, reconcile } from 'kashf';
+
+const report = readTabbyRows(rows); // rows: unknown[][], the whole sheet "SR"
+const result = reconcile({ report, orders, rates, received });
+```
+
+- Both layouts are read: the one before January 2027 and the one after it, with **Payment ID** and **Store**. Columns are
+  found by name. The variants for a reserve period and for a single store are read as well.
+- The payout fee, Tabby Capital and the other rows below the transactions are in `result.others`.
+- `total` is the total that the report states, so a row that kashf does not read correctly shows up as `report_total`.
+- Tabby keeps a part of the commission on a refund. Put the part that comes back in `refundPercent`: with a commission of
+  3.5% of which 1% is not refundable, that is `2.5`.
+
+`readTabbyCsv(text)` reads the CSV file of **Generate report** in Tabby's dashboard. It can hold many payouts, so choose one
+with `payoutDate` before you compare it with a bank transfer. Tabby does not say whether the payout fee is in this file: if it
+is not, `bank_amount` shows it.
+
+## Moyasar
+
+```ts
+import { readMoyasarSettlement, reconcile } from 'kashf';
+
+// settlement: one entry of GET /settlements
+// lines: the entries of GET /settlements/:id/lines, of all pages
+const report = readMoyasarSettlement(settlement, lines, { orderKey: 'cart_id' });
+
+const result = reconcile({
+  report,
+  orders,
+  received,
+  // A settlement can mix cards with different rates.
+  rates: (line) => (line.method === 'mada' ? { percent: 1, vatPercent: 15 } : { percent: 2.5, fixed: 100, vatPercent: 15 })
+});
+```
+
+- `orderKey` is the metadata key where you stored your order number. Without it, give your orders the payment `id`.
+- `line.method` is the card scheme, and `line.raw` the line as Moyasar sent it, for example to look at the issuer's country.
+- kashf does not call the API: you fetch the data with your secret key, and kashf never sees the key.
+
+The rates above are examples. kashf contains no rates of any provider: they are in your contract.
+
+## Other providers
+
+Build the report yourself. Each line needs `amount`, `fee`, `vat` and `net` in minor units, and a `ref` or an `id`:
+
+```ts
+const report = {
+  currency: 'AED',
+  lines: rows.map((row) => ({
+    ref: row.order,
+    amount: parseAmount(row.gross, 'AED'), // negative for a refund
+    fee: parseAmount(row.fee, 'AED'),      // without VAT, positive when it is taken from you
+    vat: parseAmount(row.vat, 'AED'),
+    net: parseAmount(row.net, 'AED')
+  }))
+};
+```
+
+`kind` is `sale`, `refund`, `chargeback` or `other`. Without it, the sign of `amount` decides between a sale and a refund.
+Use `other` for what belongs to no order, such as a transfer fee.
+
+## The result
+
+| Field | Meaning |
+| --- | --- |
+| `ok` | `true` when there is no issue |
+| `issues` | Each with `type`, `short`, `ref`, `id`, `lines` and `message` |
+| `short` | The sum of all issues: what you should have received minus what you received |
+| `totals` | Sales, refunds, chargebacks, fees, VAT, held, others and net |
+| `others` | Lines that belong to no order. They are counted, but not checked |
+| `feesNotChecked` | How many sales and refunds had no rate to check the fee with |
+
+`short` is positive when you got too little and negative when you got too much. Money is never counted twice: a fee that is
+too high is one issue that includes the VAT on the difference, and the bank transfer is compared with the report.
+
+| Issue | Meaning |
+| --- | --- |
+| `missing_sale`, `missing_refund` | In your orders, not in the report. It may come with the next payout |
+| `unknown_sale`, `unknown_refund` | In the report, not in your orders |
+| `sale_amount`, `refund_amount` | In both, with another total. A refund that was deducted twice is here |
+| `chargeback` | A chargeback was deducted, or paid back (negative) |
+| `fee`, `vat` | Not what your rates give |
+| `line_sum` | Amount minus fee, VAT and held is not the net of the line |
+| `report_total` | The lines do not add up to the total of the report |
+| `bank_amount` | The bank received another amount than the report says |
+
+`issuesToCsv(result)` or `issuesToCsv(result, 'ar')` gives the issues as CSV, for a spreadsheet or for the provider.
+
+### How orders are matched
+
+By payment `id` when both sides have one, otherwise by `ref`. All sales of an order are added up, and so are its refunds, so
+an order that was captured in two parts is not an issue. Give the orders of the period that the report covers: an order that
+is not due yet is listed as `missing_sale`.
+
+### Rounding
+
+Fees and VAT are rounded half up to one minor unit. A difference of one minor unit per line is accepted, because providers
+round in different steps. Change it with `tolerance`.
+
+## Amounts
+
+Every amount is an **integer in the currency's minor unit**: `19900` is 199.00 SAR, and `1500` is 1.500 KWD. `parseAmount()`
+and `formatAmount()` convert to and from text. A currency that is not in `CURRENCY_DECIMALS` is refused.
+
+## Errors
+
+kashf throws a `KashfError` when it cannot read the input: a missing column, an amount with too many decimals, a line type it
+does not know. The message names the row or the field. It does not guess and does not skip lines silently.
+
+## Limits
+
+- Not yet tested with a real report of a merchant. If yours is read wrongly, please open an issue, **without real customer
+  data**.
+- One currency per report. Moyasar settlements that convert a currency are refused.
+- The CSV file that Moyasar sends by email is not read, because its documentation does not say in which unit the amounts are.
+- Tamara does not document the columns of its report publicly, so there is no reader for it. Map the columns yourself.
+- On a refund, only a percentage that comes back can be checked. If your contract also returns the fixed fee, or if the
+  provider charges for a refund, leave `refundPercent` out.
+- Accounting entries and VAT returns are not part of kashf.
+
+## Development
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+One of the tests builds 3000 random reports with known mistakes and checks that kashf finds each of them, once, and nothing
+else. No test uses the network.
+
+## License
+
+[MIT](LICENSE)
