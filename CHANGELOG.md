@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
-First version. Not tested with a real merchant's report yet.
+First release. Not tested with a real merchant's report yet.
 
 - `reconcile()` compares a settlement report with your orders, your rates and your bank transfer.
 - `readTabbyRows()` and `readTabbyCsv()` read Tabby's settlement report and its bulk CSV file, in the layouts before and after

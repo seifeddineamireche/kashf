@@ -1,6 +1,7 @@
 # kashf
 
 [![CI](https://github.com/seifeddineamireche/kashf/actions/workflows/ci.yml/badge.svg)](https://github.com/seifeddineamireche/kashf/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/kashf)](https://www.npmjs.com/package/kashf)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 kashf checks what a payment provider paid you against your own orders. It is a TypeScript library with zero runtime
@@ -25,16 +26,11 @@ It finds:
 
 ## Install
 
-kashf is not on npm yet. Until the first release, build it from source (Node.js 20 or later):
-
 ```sh
-git clone https://github.com/seifeddineamireche/kashf.git
-cd kashf
-npm ci
-npm run build
+npm install kashf
 ```
 
-After the first release it will be `npm install kashf`. ESM only.
+Node.js 20 or later. ESM only.
 
 ## Quick start
 
