@@ -32,6 +32,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  excel:
+    name: Excel files of another program
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: python3 -m venv .venv && .venv/bin/pip install --quiet openpyxl==3.1.5
+      - run: .venv/bin/python scripts/check_excel.py
+
   package:
     name: Package check
     runs-on: ubuntu-latest
@@ -58,3 +72,5 @@ jobs:
           npm init -y >/dev/null
           npm install --no-audit --no-fund "./$TARBALL"
           node --input-type=module -e "import { reconcile, readTabbyCsv, readMoyasarSettlement } from '@seifeddineamireche/kashf'; if (typeof reconcile !== 'function' || typeof readTabbyCsv !== 'function' || typeof readMoyasarSettlement !== 'function') process.exit(1); console.log('import ok');"
+          node --input-type=module -e "import { readXlsx } from '@seifeddineamireche/kashf/xlsx'; if (typeof readXlsx !== 'function') process.exit(1); console.log('import of /xlsx ok');"
+          npx --no-install kashf --help
