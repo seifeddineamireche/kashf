@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (not released yet)
+
+- New command `kashf tabby <report> --orders <file>`: compares Tabby's report with your orders, without writing code. It prints
+  the result in English or Arabic, and writes the issues to an Excel or CSV file.
+- New entry `@seifeddineamireche/kashf/xlsx`: `readTabbyXlsx()`, `readXlsx()` and `issuesToXlsx()`, without another package.
+- `readOrdersCsv()` and `readOrderRows()` read your orders.
+- `parseCsv()` takes another separator, such as `;`.
+- A guide in Arabic for shop owners.
+
 ## 0.1.0
 
 First release. Not tested with a real merchant's report yet.

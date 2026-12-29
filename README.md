@@ -4,8 +4,10 @@
 [![npm](https://img.shields.io/npm/v/@seifeddineamireche/kashf)](https://www.npmjs.com/package/@seifeddineamireche/kashf)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-kashf checks what a payment provider paid you against your own orders. It is a TypeScript library with zero runtime
-dependencies, and it reads the settlement reports of **Tabby** and **Moyasar**. Reports of other providers work too, if
+[دليل بالعربية لأصحاب المتاجر](README.ar.md)
+
+kashf checks what a payment provider paid you against your own orders. It is a command for the terminal and a TypeScript
+library, with zero runtime dependencies, and it reads the settlement reports of **Tabby** and **Moyasar**. Reports of other providers work too, if
 you map their columns yourself.
 
 It finds:
@@ -32,7 +34,57 @@ npm install @seifeddineamireche/kashf
 
 Node.js 20 or later. ESM only.
 
-## Quick start
+## The command
+
+New in 0.2.0. It compares the Excel file that Tabby sends with a payout with a list of your orders:
+
+```sh
+npx @seifeddineamireche/kashf tabby report.xlsx --orders orders.csv --percent 5 --vat 15 --received 1416.02
+```
+
+```text
+Sales: 1735.85 SAR
+Refunds: -200.00 SAR
+Fees: -95.50 SAR
+VAT on the fees: -14.33 SAR
+Payout in the report: 1426.02 SAR
+Received in the bank: 1416.02 SAR
+
+3 issues:
+- Order 1004: the sale of 75.00 SAR is not in the report.
+- Order 1002: the fee is 30.00 SAR, your rates give 21.29 SAR. With VAT the difference is 10.02 SAR.
+- The report says 1426.02 SAR, your bank received 1416.02 SAR.
+
+In total you got 95.02 SAR too little.
+
+The fees on refunds were not checked. Give the part that comes back with --refund-percent.
+```
+
+The orders are a CSV or Excel file with a column `order` and a column `amount`. A refund is a negative amount, or stands in a
+third column `refund`:
+
+```csv
+order,amount,refund
+1001,1000.00,200.00
+1002,425.85,
+```
+
+If your columns have other names, give them with `--order-column`, `--amount-column`, `--refund-column` and `--id-column`.
+
+| Option | Meaning |
+| --- | --- |
+| `--percent`, `--fixed`, `--max`, `--vat`, `--refund-percent` | Your contract. Without it, the fees are not checked |
+| `--received` | What arrived in your bank |
+| `--payout-date 2026-11-03` | Only this payout, for the CSV file of **Generate report**, which holds many |
+| `--currency SAR` | Only this currency |
+| `--lang ar` | The result in Arabic |
+| `--out issues.xlsx` | Writes the issues to a new Excel or CSV file. A file that exists is never replaced |
+| `--json` | Prints the whole result for another program |
+
+The exit code is 0 when nothing is wrong, 1 when there are issues and 2 when something cannot be read. Your files stay on your
+computer: the command uses no network.
+
+## The library
 
 ```ts
 import { reconcile } from '@seifeddineamireche/kashf';
@@ -73,14 +125,20 @@ The report says 912.02 SAR, your bank received 862.02 SAR.
 
 ## Tabby
 
-Tabby sends an Excel file with every payout. Open it with any spreadsheet library and pass the rows as arrays of cells:
+Tabby sends an Excel file with every payout:
 
 ```ts
-import { readTabbyRows, reconcile } from '@seifeddineamireche/kashf';
+import { readFileSync } from 'node:fs';
+import { reconcile } from '@seifeddineamireche/kashf';
+import { issuesToXlsx, readTabbyXlsx } from '@seifeddineamireche/kashf/xlsx';
 
-const report = readTabbyRows(rows); // rows: unknown[][], the whole sheet "SR"
+const report = readTabbyXlsx(readFileSync('report.xlsx'));
 const result = reconcile({ report, orders, rates, received });
+const file = issuesToXlsx(result, 'ar'); // the issues as an Excel file
 ```
+
+The functions for Excel files are in `/xlsx`, because they need Node.js. If you open the file with another library, or in a
+browser, pass the rows of the sheet to `readTabbyRows(rows)` as arrays of cells.
 
 - Both layouts are read: the one before January 2027 and the one after it, with **Payment ID** and **Store**. Columns are
   found by name. The variants for a reserve period and for a single store are read as well.
@@ -163,6 +221,13 @@ too high is one issue that includes the VAT on the difference, and the bank tran
 | `bank_amount` | The bank received another amount than the report says |
 
 `issuesToCsv(result)` or `issuesToCsv(result, 'ar')` gives the issues as CSV, for a spreadsheet or for the provider.
+`issuesToXlsx()` from `/xlsx` gives them as an Excel file.
+
+### Reading your orders
+
+`readOrdersCsv(text, currency, columns)` reads them from a CSV file, and `readOrderRows(rows, currency, columns)` from the rows
+of a spreadsheet, for example those of `readXlsx()`. `columns` has the names of your columns if they are not `order`, `amount`,
+`refund` and `payment_id`. When an order has several products, and so several rows, the amount may stand in the first row only.
 
 ### How orders are matched
 
@@ -189,6 +254,9 @@ does not know. The message names the row or the field. It does not guess and doe
 
 - Not yet tested with a real report of a merchant. If yours is read wrongly, please open an issue, **without real customer
   data**.
+- Excel files: only the values are read, as they are stored in the file. Old files (.xls) and files with a password are
+  refused.
+- The command reads the reports of Tabby. For Moyasar, use the library.
 - One currency per report. Moyasar settlements that convert a currency are refused.
 - The CSV file that Moyasar sends by email is not read, because its documentation does not say in which unit the amounts are.
 - Tamara does not document the columns of its report publicly, so there is no reader for it. Map the columns yourself.
@@ -205,7 +273,7 @@ npm test
 ```
 
 One of the tests builds 3000 random reports with known mistakes and checks that kashf finds each of them, once, and nothing
-else. No test uses the network.
+else. No test uses the network. On GitHub, the Excel files are also checked against `openpyxl`, in both directions.
 
 ## License
 
