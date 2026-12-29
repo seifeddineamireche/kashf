@@ -1,7 +1,10 @@
 import { KashfError } from './errors.js';
 
-/** Reads CSV text (RFC 4180): quoted fields, doubled quotes, line breaks inside quotes and a leading BOM. */
-export function parseCsv(text: string): string[][] {
+/**
+ * Reads CSV text (RFC 4180): quoted fields, doubled quotes, line breaks inside quotes and a leading BOM. In many
+ * countries, Excel separates the fields with `;` instead of a comma: pass it as `delimiter`.
+ */
+export function parseCsv(text: string, delimiter = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -16,7 +19,7 @@ export function parseCsv(text: string): string[][] {
         i++;
       } else quoted = false;
     } else if (char === '"' && field === '') quoted = true;
-    else if (char === ',') {
+    else if (char === delimiter) {
       row.push(field);
       field = '';
     } else if (char === '\n' || char === '\r') {
