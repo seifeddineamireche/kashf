@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (not released yet)
+## 0.2.0
 
 - New command `kashf tabby <report> --orders <file>`: compares Tabby's report with your orders, without writing code. It prints
   the result in English or Arabic, and writes the issues to an Excel or CSV file.

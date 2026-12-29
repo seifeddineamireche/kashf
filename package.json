@@ -1,6 +1,6 @@
 {
   "name": "@seifeddineamireche/kashf",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Check what Tabby, Moyasar or another payment provider paid you against your own orders: missing sales, wrong refunds, fees above your contract, wrong VAT and short bank transfers. TypeScript, zero runtime dependencies. Unofficial.",
   "type": "module",
   "main": "./dist/index.js",
