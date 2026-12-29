@@ -5,6 +5,9 @@
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "bin": {
+    "kashf": "dist/cli.js"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -45,6 +48,7 @@
     "saudi",
     "uae",
     "mena",
+    "cli",
     "xlsx"
   ],
   "author": "Seif Eddine Amireche (https://github.com/seifeddineamireche)",

@@ -1,0 +1,284 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { KashfError } from './errors.js';
+import { issuesToCsv } from './export.js';
+import { formatAmount, parseAmount } from './money.js';
+import { readOrderRows, readOrdersCsv, type OrderColumns } from './orders.js';
+import { reconcile } from './reconcile.js';
+import { readTabbyCsv } from './tabby.js';
+import type { Order, Rates, ReconcileResult, SettlementReport } from './types.js';
+import { issuesToXlsx, readTabbyXlsx, readXlsx } from './xlsx.js';
+
+export interface Terminal {
+  cwd: string;
+  out(text: string): void;
+  err(text: string): void;
+}
+
+export const HELP = `kashf checks what a payment provider paid you against your own orders.
+
+Usage:
+  kashf tabby <report> --orders <file> [options]
+
+<report> is the Excel file that Tabby sends with a payout, or the CSV file of "Generate report".
+<file> has your orders: an Excel or CSV file with the columns "order" and "amount".
+
+Your contract, to check the fees:
+  --percent <n>          commission in percent, for example 3.5
+  --fixed <amount>       fixed fee for each sale, for example 1.00
+  --max <amount>         highest fee for one sale
+  --vat <n>              VAT on the fee in percent: 15 in Saudi Arabia, 5 in the UAE
+  --refund-percent <n>   part of the commission that comes back on a refund
+
+The payout:
+  --received <amount>    what arrived in your bank
+  --payout-date <date>   only this payout, for example 2026-11-03
+  --currency <code>      only this currency, for example SAR
+
+The columns of your file, if they have other names:
+  --order-column <name>
+  --amount-column <name>
+  --refund-column <name>   what you gave back
+  --id-column <name>       the payment ID of Tabby
+
+The result:
+  --lang <en|ar>         language, en without it
+  --out <file>           writes the issues to a new file, issues.xlsx or issues.csv
+  --json                 prints the whole result as JSON
+
+Exit code: 0 when nothing is wrong, 1 when there are issues, 2 when something cannot be read.`;
+
+const OPTIONS = {
+  orders: { type: 'string' },
+  percent: { type: 'string' },
+  fixed: { type: 'string' },
+  max: { type: 'string' },
+  vat: { type: 'string' },
+  'refund-percent': { type: 'string' },
+  received: { type: 'string' },
+  'payout-date': { type: 'string' },
+  currency: { type: 'string' },
+  'order-column': { type: 'string' },
+  'amount-column': { type: 'string' },
+  'refund-column': { type: 'string' },
+  'id-column': { type: 'string' },
+  lang: { type: 'string' },
+  out: { type: 'string' },
+  json: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' }
+} as const;
+
+type Language = 'en' | 'ar';
+
+/** Runs the command and returns its exit code. */
+export function run(args: string[], terminal: Terminal): number {
+  try {
+    return check(args, terminal);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? '';
+    if (!(error instanceof KashfError) && !code.startsWith('ERR_PARSE_ARGS')) throw error;
+    terminal.err(`kashf: ${(error as Error).message}`);
+    return 2;
+  }
+}
+
+function check(args: string[], terminal: Terminal): number {
+  const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
+  if (values.version) {
+    terminal.out(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+    return 0;
+  }
+  if (values.help || positionals.length === 0) {
+    terminal.out(HELP);
+    return values.help ? 0 : 2;
+  }
+  const [provider, reportFile, ...rest] = positionals;
+  if (provider !== 'tabby') throw new KashfError(`unknown provider ${JSON.stringify(provider)}: the command reads the reports of "tabby"`);
+  if (reportFile === undefined) throw new KashfError('which report? For example: kashf tabby report.xlsx --orders orders.csv');
+  if (rest.length > 0) throw new KashfError(`one report at a time, so what is ${JSON.stringify(rest[0])}? A name with spaces needs quotes`);
+  if (values.orders === undefined) throw new KashfError('--orders <file> is missing: a file with the columns "order" and "amount"');
+  const language = values.lang ?? 'en';
+  if (language !== 'en' && language !== 'ar') throw new KashfError('--lang is en or ar');
+  const target = values.out === undefined ? undefined : resolve(terminal.cwd, values.out);
+  if (target !== undefined && !/\.(xlsx|csv)$/i.test(target)) throw new KashfError('--out needs a name that ends in .xlsx or .csv');
+  // An existing file is never replaced: it could be the orders.
+  if (target !== undefined && existsSync(target)) throw new KashfError(`${values.out} exists already: choose another name for --out`);
+
+  const currencyOption = values.currency?.toUpperCase();
+  const options = currencyOption === undefined ? {} : { currency: currencyOption };
+  const reportBytes = read(reportFile, terminal);
+  const whole = isXlsx(reportBytes) ? readTabbyXlsx(reportBytes, options) : readTabbyCsv(decode(reportBytes, reportFile), options);
+  const report = onePayout(whole, values['payout-date'], values.received !== undefined);
+  const { currency } = report;
+
+  const orders = readOrders(read(values.orders, terminal), values.orders, currency, {
+    ...(values['order-column'] !== undefined && { ref: values['order-column'] }),
+    ...(values['amount-column'] !== undefined && { amount: values['amount-column'] }),
+    ...(values['refund-column'] !== undefined && { refund: values['refund-column'] }),
+    ...(values['id-column'] !== undefined && { id: values['id-column'] })
+  });
+  const money = (name: 'fixed' | 'max' | 'received'): number | undefined => {
+    const value = values[name];
+    if (value === undefined) return undefined;
+    try {
+      return parseAmount(value, currency);
+    } catch {
+      throw new KashfError(`--${name} ${value} is not an amount in ${currency}`);
+    }
+  };
+  const received = money('received');
+  const rates = ratesOf(values, money('fixed'), money('max'));
+  const result = reconcile({ report, orders, ...(rates && { rates }), ...(received !== undefined && { received }) });
+
+  if (target !== undefined) {
+    // Excel reads the Arabic text of a CSV file only when it starts with a byte order mark.
+    const content = /\.xlsx$/i.test(target) ? issuesToXlsx(result, language) : `\uFEFF${issuesToCsv(result, language)}`;
+    try {
+      writeFileSync(target, content, { flag: 'wx' });
+    } catch (error) {
+      throw new KashfError(`${values.out} cannot be written (${(error as NodeJS.ErrnoException).code})`);
+    }
+  }
+  terminal.out(values.json ? JSON.stringify(result, null, 2) : summary(result, language, received, rates));
+  return result.ok ? 0 : 1;
+}
+
+function ratesOf(values: { percent?: string; vat?: string; 'refund-percent'?: string }, fixed?: number, max?: number): Rates | undefined {
+  const percent = (name: 'percent' | 'vat' | 'refund-percent'): number | undefined => {
+    const value = values[name];
+    if (value === undefined) return undefined;
+    if (!/^\d+(\.\d+)?%?$/.test(value)) throw new KashfError(`--${name} ${value} is not a percentage: write 3.5 for 3.5%`);
+    return Number(value.replace('%', ''));
+  };
+  const commission = percent('percent');
+  const vat = percent('vat');
+  const refund = percent('refund-percent');
+  if (commission === undefined && vat === undefined && refund === undefined && fixed === undefined && max === undefined) return undefined;
+  if (commission === undefined || vat === undefined) throw new KashfError('to check the fees, give both --percent and --vat');
+  return {
+    percent: commission,
+    vatPercent: vat,
+    ...(fixed !== undefined && { fixed }),
+    ...(max !== undefined && { max }),
+    ...(refund !== undefined && { refundPercent: refund })
+  };
+}
+
+/** The CSV file of Tabby can hold many payouts, but a bank transfer belongs to one of them. */
+function onePayout(report: SettlementReport, date: string | undefined, needsOne: boolean): SettlementReport {
+  const day = (value: string | undefined) => value?.slice(0, 10) ?? 'without a date';
+  const days = [...new Set(report.lines.filter((line) => line.kind !== 'other' || line.payoutDate).map((line) => day(line.payoutDate)))].sort();
+  if (date === undefined) {
+    if (needsOne && days.length > 1) throw new KashfError(`the report holds the payouts of ${days.join(', ')}: choose one with --payout-date, or leave out --received`);
+    return report;
+  }
+  if (!days.includes(date)) throw new KashfError(`the report has no payout of ${date}, only ${days.join(', ') || 'lines without a date'}`);
+  if (days.length === 1) return report;
+  return { currency: report.currency, lines: report.lines.filter((line) => day(line.payoutDate) === date) };
+}
+
+function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns): Order[] {
+  try {
+    if (!isXlsx(bytes)) return readOrdersCsv(decode(bytes, name), currency, columns);
+    const sheets = readXlsx(bytes);
+    if (sheets.length > 1) throw new KashfError(`the file has the sheets ${sheets.map((sheet) => JSON.stringify(sheet.name)).join(', ')}: save the one with the orders as a file of its own`);
+    return readOrderRows(sheets[0]?.rows ?? [], currency, columns);
+  } catch (error) {
+    if (!(error instanceof KashfError)) throw error;
+    const hint = error.message.startsWith('no row of the orders') ? '. Name your columns with --order-column and --amount-column' : '';
+    throw new KashfError(`${name}: ${error.message}${hint}`);
+  }
+}
+
+function read(name: string, terminal: Terminal): Uint8Array {
+  try {
+    return readFileSync(resolve(terminal.cwd, name));
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    throw new KashfError(code === 'ENOENT' ? `there is no file ${name}` : `${name} cannot be read (${code})`);
+  }
+}
+
+function isXlsx(bytes: Uint8Array): boolean {
+  const start = (bytes[0] ?? 0) * 256 + (bytes[1] ?? 0);
+  // A ZIP archive, or an old Excel file, for which the reader has a better message than the one for text.
+  return start === 0x504b || start === 0xd0cf;
+}
+
+function decode(bytes: Uint8Array, name: string): string {
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8';
+  try {
+    return new TextDecoder(encoding, { fatal: true }).decode(bytes);
+  } catch {
+    throw new KashfError(`${name} is not in UTF-8: in Excel, save it as "CSV UTF-8"`);
+  }
+}
+
+const TEXT = {
+  en: {
+    sales: 'Sales',
+    refunds: 'Refunds',
+    chargebacks: 'Chargebacks',
+    fees: 'Fees',
+    vat: 'VAT on the fees',
+    held: 'Held for later',
+    others: 'Other lines',
+    net: 'Payout in the report',
+    received: 'Received in the bank',
+    issues: (count: number) => (count === 1 ? '1 issue:' : `${count} issues:`),
+    none: 'No issues.',
+    less: (money: string) => `In total you got ${money} too little.`,
+    more: (money: string) => `In total you got ${money} too much.`,
+    even: 'The issues cancel each other out.',
+    noRates: 'The fees were not checked. Give the rates of your contract with --percent and --vat.',
+    noRefundRate: 'The fees on refunds were not checked. Give the part that comes back with --refund-percent.'
+  },
+  ar: {
+    sales: 'المبيعات',
+    refunds: 'المبالغ المعادة',
+    chargebacks: 'اعتراضات العملاء',
+    fees: 'العمولة',
+    vat: 'الضريبة على العمولة',
+    held: 'مبلغ محجوز',
+    others: 'بنود أخرى',
+    net: 'صافي التقرير',
+    received: 'وصل إلى البنك',
+    issues: (count: number) => `عدد الملاحظات: ${count}`,
+    none: 'لا توجد ملاحظات.',
+    less: (money: string) => `المجموع: وصلك أقل من حقك بمبلغ ${money}.`,
+    more: (money: string) => `المجموع: وصلك أكثر من حقك بمبلغ ${money}.`,
+    even: 'الملاحظات تلغي بعضها، ولا يوجد فرق في المجموع.',
+    noRates: 'لم تُفحص العمولة. اكتب نسبة عقدك مع --percent و --vat.',
+    noRefundRate: 'لم تُفحص العمولة على المبالغ المعادة. اكتب النسبة التي ترجع إليك مع --refund-percent.'
+  }
+} as const;
+
+function summary(result: ReconcileResult, language: Language, received: number | undefined, rates: Rates | undefined): string {
+  const text = TEXT[language];
+  const { totals } = result;
+  const money = (minor: number) => `${formatAmount(minor, result.currency)} ${result.currency}`;
+  const lines = [`${text.sales}: ${money(totals.sales)}`];
+  for (const [name, value] of [
+    ['refunds', totals.refunds],
+    ['chargebacks', totals.chargebacks],
+    ['fees', -totals.fees || 0],
+    ['vat', -totals.vat || 0],
+    ['held', -totals.held || 0],
+    ['others', totals.others]
+  ] as const) {
+    if (value !== 0) lines.push(`${text[name]}: ${money(value)}`);
+  }
+  lines.push(`${text.net}: ${money(totals.net)}`);
+  if (received !== undefined) lines.push(`${text.received}: ${money(received)}`);
+
+  lines.push('');
+  if (result.ok) lines.push(text.none);
+  else {
+    lines.push(text.issues(result.issues.length), ...result.issues.map((issue) => `- ${issue.message[language]}`), '');
+    lines.push(result.short === 0 ? text.even : result.short > 0 ? text.less(money(result.short)) : text.more(money(-result.short)));
+  }
+  if (result.feesNotChecked > 0) lines.push('', rates ? text.noRefundRate : text.noRates);
+  return lines.join('\n');
+}
