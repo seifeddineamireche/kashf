@@ -51,10 +51,7 @@ export function readTabbyCsv(text: string, options: TabbyOptions = {}): Settleme
  * library and pass the rows of the sheet as arrays of cells.
  */
 export function readTabbyRows(rows: readonly (readonly Cell[])[], options: TabbyOptions = {}): SettlementReport {
-  const headerIndex = rows.findIndex((row) => {
-    const names = Array.from(row, clean);
-    return names.includes('order number') && names.includes('transferred amount');
-  });
+  const headerIndex = rows.findIndex(isTabbyHeader);
   if (headerIndex < 0) throw new KashfError('this is not a Tabby settlement report: no row has the columns "Order Number" and "Transferred amount"');
   const header = Array.from(rows[headerIndex]!, clean);
   const columns = {} as Record<Column, number>;
@@ -147,6 +144,12 @@ export function readTabbyRows(rows: readonly (readonly Cell[])[], options: Tabby
     lines.push({ kind: 'other', type: words[0]!, amount: amount + fee + vat, fee, vat, net: amount });
   }
   return { currency, lines, ...(total !== undefined && totalUsable && { total }) };
+}
+
+/** Says whether a row holds the names of the columns. */
+export function isTabbyHeader(row: readonly Cell[]): boolean {
+  const names = Array.from(row, clean);
+  return names.includes('order number') && names.includes('transferred amount');
 }
 
 function text(cell: Cell): string {

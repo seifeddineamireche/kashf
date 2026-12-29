@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./xlsx": {
+      "types": "./dist/xlsx.d.ts",
+      "import": "./dist/xlsx.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -40,7 +44,8 @@
     "bnpl",
     "saudi",
     "uae",
-    "mena"
+    "mena",
+    "xlsx"
   ],
   "author": "Seif Eddine Amireche (https://github.com/seifeddineamireche)",
   "license": "MIT",
