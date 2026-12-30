@@ -6,8 +6,9 @@ import { issuesToCsv } from './export.js';
 import { formatAmount, parseAmount } from './money.js';
 import { readOrderRows, readOrdersCsv, type OrderColumns } from './orders.js';
 import { reconcile } from './reconcile.js';
+import { readReportCsv, readReportRows, type ReportColumns, type ReportOptions } from './report.js';
 import { readTabbyCsv } from './tabby.js';
-import type { Order, Rates, ReconcileResult, SettlementReport } from './types.js';
+import type { LineKind, Order, Rates, ReconcileResult, SettlementReport } from './types.js';
 import { issuesToXlsx, readTabbyXlsx, readXlsx } from './xlsx.js';
 
 export interface Terminal {
@@ -20,8 +21,10 @@ export const HELP = `kashf checks what a payment provider paid you against your 
 
 Usage:
   kashf tabby <report> --orders <file> [options]
+  kashf report <report> --orders <file> --currency <code> [options]
 
-<report> is the Excel file that Tabby sends with a payout, or the CSV file of "Generate report".
+"tabby" reads the Excel file that Tabby sends with a payout, and the CSV file of "Generate report".
+"report" reads the Excel or CSV file of any other provider. You say what its columns are called.
 <file> has your orders: an Excel or CSV file with the columns "order" and "amount".
 
 Your contract, to check the fees:
@@ -33,14 +36,21 @@ Your contract, to check the fees:
 
 The payout:
   --received <amount>    what arrived in your bank
-  --payout-date <date>   only this payout, for example 2026-11-03
+  --payout-date <date>   only this payout, for example 2026-11-03 (tabby)
   --currency <code>      only this currency, for example SAR
 
-The columns of your file, if they have other names:
+The report of another provider:
+  --map "<column>=<name>"  what a column is called in the report, once for each column:
+                           order, id, amount, fee, vat, net, held, type, currency
+  --kind "<kind>=<word>"   what a word in the type column means: sale, refund, chargeback, other
+  --fee-includes-vat       the fee in the report includes the VAT that you gave with --vat
+  --minor-units            the amounts are in halalas or fils: 19900 is 199.00
+
+The columns of your orders, if they have other names:
   --order-column <name>
   --amount-column <name>
   --refund-column <name>   what you gave back
-  --id-column <name>       the payment ID of Tabby
+  --id-column <name>       the payment ID of the provider
 
 The result:
   --lang <en|ar>         language, en without it
@@ -59,6 +69,10 @@ const OPTIONS = {
   received: { type: 'string' },
   'payout-date': { type: 'string' },
   currency: { type: 'string' },
+  map: { type: 'string', multiple: true },
+  kind: { type: 'string', multiple: true },
+  'fee-includes-vat': { type: 'boolean' },
+  'minor-units': { type: 'boolean' },
   'order-column': { type: 'string' },
   'amount-column': { type: 'string' },
   'refund-column': { type: 'string' },
@@ -95,8 +109,11 @@ function check(args: string[], terminal: Terminal): number {
     return values.help ? 0 : 2;
   }
   const [provider, reportFile, ...rest] = positionals;
-  if (provider !== 'tabby') throw new KashfError(`unknown provider ${JSON.stringify(provider)}: the command reads the reports of "tabby"`);
-  if (reportFile === undefined) throw new KashfError('which report? For example: kashf tabby report.xlsx --orders orders.csv');
+  if (provider !== 'tabby' && provider !== 'report') {
+    throw new KashfError(`unknown provider ${JSON.stringify(provider)}: write "tabby" for a report of Tabby, or "report" for one of any other provider`);
+  }
+  if (reportFile === undefined) throw new KashfError(`which report? For example: kashf ${provider} report.xlsx --orders orders.csv`);
+  checkOptions(provider, values);
   if (rest.length > 0) throw new KashfError(`one report at a time, so what is ${JSON.stringify(rest[0])}? A name with spaces needs quotes`);
   if (values.orders === undefined) throw new KashfError('--orders <file> is missing: a file with the columns "order" and "amount"');
   const language = values.lang ?? 'en';
@@ -107,10 +124,14 @@ function check(args: string[], terminal: Terminal): number {
   if (target !== undefined && existsSync(target)) throw new KashfError(`${values.out} exists already: choose another name for --out`);
 
   const currencyOption = values.currency?.toUpperCase();
-  const options = currencyOption === undefined ? {} : { currency: currencyOption };
   const reportBytes = read(reportFile, terminal);
-  const whole = isXlsx(reportBytes) ? readTabbyXlsx(reportBytes, options) : readTabbyCsv(decode(reportBytes, reportFile), options);
-  const report = onePayout(whole, values['payout-date'], values.received !== undefined);
+  let report: SettlementReport;
+  if (provider === 'report') report = readOther(reportBytes, reportFile, currencyOption!, values);
+  else {
+    const options = currencyOption === undefined ? {} : { currency: currencyOption };
+    const whole = isXlsx(reportBytes) ? readTabbyXlsx(reportBytes, options) : readTabbyCsv(decode(reportBytes, reportFile), options);
+    report = onePayout(whole, values['payout-date'], values.received !== undefined);
+  }
   const { currency } = report;
 
   const orders = readOrders(read(values.orders, terminal), values.orders, currency, {
@@ -130,6 +151,9 @@ function check(args: string[], terminal: Terminal): number {
   };
   const received = money('received');
   const rates = ratesOf(values, money('fixed'), money('max'));
+  if (provider === 'report' && rates && rates.vatPercent > 0 && report.lines.some((line) => line.fee) && report.lines.every((line) => !line.vat)) {
+    throw new KashfError('the report has no VAT on the fees. Name its column with --map "vat=...", or add --fee-includes-vat if the fee includes the VAT, or --vat 0 if there is none');
+  }
   const result = reconcile({ report, orders, ...(rates && { rates }), ...(received !== undefined && { received }) });
 
   if (target !== undefined) {
@@ -149,7 +173,7 @@ function ratesOf(values: { percent?: string; vat?: string; 'refund-percent'?: st
   const percent = (name: 'percent' | 'vat' | 'refund-percent'): number | undefined => {
     const value = values[name];
     if (value === undefined) return undefined;
-    if (!/^\d+(\.\d+)?%?$/.test(value)) throw new KashfError(`--${name} ${value} is not a percentage: write 3.5 for 3.5%`);
+    if (!PERCENT.test(value)) throw new KashfError(`--${name} ${value} is not a percentage: write 3.5 for 3.5%`);
     return Number(value.replace('%', ''));
   };
   const commission = percent('percent');
@@ -179,12 +203,78 @@ function onePayout(report: SettlementReport, date: string | undefined, needsOne:
   return { currency: report.currency, lines: report.lines.filter((line) => day(line.payoutDate) === date) };
 }
 
+const PERCENT = /^\d+(\.\d+)?%?$/;
+const ONLY_REPORT = ['map', 'kind', 'fee-includes-vat', 'minor-units'] as const;
+const COLUMN_NAMES = ['order', 'id', 'amount', 'fee', 'vat', 'net', 'held', 'type', 'currency'];
+const KIND_NAMES = ['sale', 'refund', 'chargeback', 'other'];
+
+type Values = {
+  currency?: string;
+  vat?: string;
+  map?: string[];
+  kind?: string[];
+  'fee-includes-vat'?: boolean;
+  'minor-units'?: boolean;
+  'payout-date'?: string;
+};
+
+/** An option that does nothing would look as if it had been used. */
+function checkOptions(provider: 'tabby' | 'report', values: Values): void {
+  if (provider === 'tabby') {
+    for (const name of ONLY_REPORT) if (values[name] !== undefined) throw new KashfError(`--${name} is for "kashf report": the columns of Tabby are known`);
+    return;
+  }
+  if (values['payout-date'] !== undefined) throw new KashfError('--payout-date is for "kashf tabby": give a report of one payout');
+  if (values.currency === undefined) throw new KashfError('--currency is missing, for example --currency SAR');
+  if (values['fee-includes-vat'] && !PERCENT.test(values.vat ?? '')) throw new KashfError('--fee-includes-vat needs the VAT, for example --vat 15');
+}
+
+/** Reads the report of any provider, with the names of the columns that were given. */
+function readOther(bytes: Uint8Array, name: string, currency: string, values: Values): SettlementReport {
+  const columns: ReportColumns = {};
+  for (const [column, title] of pairs('map', values.map, COLUMN_NAMES)) {
+    const key = (column === 'order' ? 'ref' : column) as keyof ReportColumns;
+    if (columns[key] !== undefined) throw new KashfError(`--map names the column "${column}" twice`);
+    columns[key] = title;
+  }
+  const kinds = Object.fromEntries(pairs('kind', values.kind, KIND_NAMES).map(([kind, word]) => [word, kind as LineKind]));
+  const options: ReportOptions = {
+    columns,
+    kinds,
+    ...(values['fee-includes-vat'] && { feeIncludesVat: Number(values.vat!.replace('%', '')) }),
+    ...(values['minor-units'] && { minorUnits: true })
+  };
+  try {
+    return isXlsx(bytes) ? readReportRows(onlySheet(bytes, 'the report'), currency, options) : readReportCsv(decode(bytes, name), currency, options);
+  } catch (error) {
+    if (!(error instanceof KashfError)) throw error;
+    let hint = '';
+    if (error.message.startsWith('the report has no column')) hint = '. Say which is which, for example --map "order=Order No"';
+    if (error.message.includes('has words that kashf does not know')) hint = ': --kind "sale=Captured", or --map "type="';
+    throw new KashfError(`${name}: ${error.message}${hint}`);
+  }
+}
+
+/** Splits "net=Net amount". The name may hold another "=". */
+function pairs(option: string, values: string[] | undefined, keys: readonly string[]): [string, string][] {
+  return (values ?? []).map((value) => {
+    const at = value.indexOf('=');
+    const key = value.slice(0, Math.max(at, 0)).trim().toLowerCase();
+    if (at < 0 || !keys.includes(key)) throw new KashfError(`--${option} ${JSON.stringify(value)}: write one of ${keys.join(', ')}, then = and the name in the report`);
+    return [key, value.slice(at + 1).trim()];
+  });
+}
+
+function onlySheet(bytes: Uint8Array, what: string): readonly (readonly unknown[])[] {
+  const sheets = readXlsx(bytes);
+  if (sheets.length > 1) throw new KashfError(`the file has the sheets ${sheets.map((sheet) => JSON.stringify(sheet.name)).join(', ')}: save the one with ${what} as a file of its own`);
+  return sheets[0]?.rows ?? [];
+}
+
 function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns): Order[] {
   try {
     if (!isXlsx(bytes)) return readOrdersCsv(decode(bytes, name), currency, columns);
-    const sheets = readXlsx(bytes);
-    if (sheets.length > 1) throw new KashfError(`the file has the sheets ${sheets.map((sheet) => JSON.stringify(sheet.name)).join(', ')}: save the one with the orders as a file of its own`);
-    return readOrderRows(sheets[0]?.rows ?? [], currency, columns);
+    return readOrderRows(onlySheet(bytes, 'the orders'), currency, columns);
   } catch (error) {
     if (!(error instanceof KashfError)) throw error;
     const hint = error.message.startsWith('no row of the orders') ? '. Name your columns with --order-column and --amount-column' : '';

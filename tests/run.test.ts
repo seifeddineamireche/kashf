@@ -160,3 +160,79 @@ test('help', () => {
   assert.deepEqual(kashf('--help'), { code: 0, out: `${HELP}\n`, err: '' });
   assert.deepEqual(kashf(), { code: 2, out: `${HELP}\n`, err: '' });
 });
+
+const OTHER = `Order No,Status,Gross,MDR,Net Payable
+1001,Settled,"1,000.00",28.75,971.25
+1002,Settled,425.85,34.50,391.35
+1001,Returned,200.00,0.00,200.00
+Transfer fee,,,5.75,-5.75
+Total,,,,1156.85
+`;
+const COLUMNS = ['--currency', 'sar', '--map', 'order=Order No', '--map', 'type=status', '--map', 'amount=Gross', '--map', 'fee=MDR', '--map', 'net=Net Payable', '--kind', 'sale=Settled', '--kind', 'refund=returned'];
+
+test('the report of any provider, with the names of its columns', () => {
+  put('other.csv', OTHER);
+  put('sold.csv', 'order,amount,refund\n1001,1000,200\n1002,425.85,\n1003,75,\n');
+  const { code, out, err } = kashf('report', 'other.csv', '--orders', 'sold.csv', ...COLUMNS, '--fee-includes-vat', '--percent', '2.5', '--vat', '15', '--received', '1150');
+  assert.equal(err, '');
+  assert.equal(code, 1);
+  assert.equal(
+    out,
+    `Sales: 1425.85 SAR
+Refunds: -200.00 SAR
+Fees: -55.00 SAR
+VAT on the fees: -8.25 SAR
+Other lines: -5.75 SAR
+Payout in the report: 1156.85 SAR
+Received in the bank: 1150.00 SAR
+
+3 issues:
+- Order 1003: the sale of 75.00 SAR is not in the report.
+- Order 1002: the fee is 30.00 SAR, your rates give 10.65 SAR. With VAT the difference is 22.25 SAR.
+- The report says 1156.85 SAR, your bank received 1150.00 SAR.
+
+In total you got 104.10 SAR too little.
+
+The fees on refunds were not checked. Give the part that comes back with --refund-percent.
+`
+  );
+});
+
+test('the report can be an Excel file, and hold halalas', () => {
+  put('other.xlsx', xlsx({ Payout: sheetData([['order', 'amount', 'net'], [1001, 10000, 9700], [1002, -4000, -4000]]) }));
+  put('halalas.csv', 'order,amount\n1001,100\n1002,-40\n');
+  assert.equal(kashf('report', 'other.xlsx', '--orders', 'halalas.csv', '--currency', 'SAR', '--minor-units', '--received', '57').code, 0);
+  put('two.xlsx', xlsx({ A: '', B: '' }));
+  assert.match(kashf('report', 'two.xlsx', '--orders', 'halalas.csv', '--currency', 'SAR').err, /two\.xlsx: the file has the sheets "A", "B": save the one with the report/);
+});
+
+test('a mistake in the names of the columns gives one clear line too', () => {
+  put('other.csv', OTHER);
+  const good = ['report', 'other.csv', '--orders', 'orders.csv', ...COLUMNS];
+  const start = ['report', 'other.csv', '--orders', 'orders.csv', '--currency', 'SAR'];
+  for (const [args, message] of [
+    [['report'], /which report\? For example: kashf report/],
+    [['report', 'other.csv', '--orders', 'orders.csv'], /--currency is missing, for example --currency SAR/],
+    [start, /other\.csv: the report has no column "order" or "payment_id", and none "amount", and none "fee" or "net"\. Its columns are: "Order No", "Status", "Gross", "MDR", "Net Payable"\. Say which is which, for example --map "order=Order No"/],
+    [[...start, '--map', 'order'], /--map "order": write one of order, id, amount, fee, vat, net, held, type, currency, then = and the name/],
+    [[...start, '--map', 'price=Gross'], /--map "price=Gross": write one of/],
+    [[...good, '--map', 'net=Net'], /--map names the column "net" twice/],
+    [good.slice(0, -2), /words that kashf does not know: "Returned"\. .*: --kind "sale=Captured", or --map "type="/],
+    [[...good, '--kind', 'paid=Settled'], /--kind "paid=Settled": write one of sale, refund, chargeback, other/],
+    [[...good, '--percent', '2.5', '--vat', '15'], /the report has no VAT on the fees\. Name its column with --map "vat=\.\.\."/],
+    [[...good, '--fee-includes-vat'], /--fee-includes-vat needs the VAT, for example --vat 15/],
+    [[...good, '--payout-date', '2026-11-03'], /--payout-date is for "kashf tabby"/],
+    [[...good, '--currency', 'XYZ'], /unknown currency "XYZ"/],
+    [['tabby', 'report.xlsx', '--orders', 'orders.csv', '--map', 'order=x'], /--map is for "kashf report"/],
+    [['tabby', 'report.xlsx', '--orders', 'orders.csv', '--minor-units'], /--minor-units is for "kashf report"/]
+  ] as [string[], RegExp][]) {
+    const { code, out, err } = kashf(...args);
+    assert.equal(code, 2, args.join(' '));
+    assert.equal(out, '');
+    assert.match(err, message);
+    assert.match(err, /^kashf: [^\n]+\n$/);
+  }
+  // Without the type column, the refund has no minus and looks like a second sale.
+  assert.match(kashf(...start, '--map', 'order=Order No', '--map', 'amount=Gross', '--map', 'net=Net Payable').out, /Order 1001: /);
+  assert.equal(kashf(...good, '--percent', '3', '--vat', '0').code, 1);
+});
