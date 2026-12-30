@@ -1,6 +1,5 @@
-import { parseCsv } from './csv.js';
 import { KashfError } from './errors.js';
-import { parseAmount } from './money.js';
+import { findPlaces, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
 import type { Order } from './types.js';
 
 /** The names of the columns in your file. Upper and lower case are the same. */
@@ -19,18 +18,8 @@ const DEFAULTS = { ref: 'order', amount: 'amount', refund: 'refund', id: 'paymen
 type Column = keyof typeof DEFAULTS;
 
 /** Reads orders from the text of a CSV file. The fields may be separated by commas, semicolons or tabs. */
-export function readOrdersCsv(text: string, currency: string, columns: OrderColumns = {}): Order[] {
-  const layouts = [',', ';', '\t'].map((delimiter) => () => parseCsv(text, delimiter));
-  for (const layout of layouts) {
-    let rows: string[][];
-    try {
-      rows = layout();
-    } catch {
-      continue; // A quote in the middle of a field, seen with the wrong separator.
-    }
-    if (findHeader(rows, columns)) return readOrderRows(rows, currency, columns);
-  }
-  return readOrderRows(layouts[0]!(), currency, columns);
+export function readOrdersCsv(source: string, currency: string, columns: OrderColumns = {}): Order[] {
+  return readOrderRows(readDelimited(source, (rows) => findHeader(rows, columns) !== undefined), currency, columns);
 }
 
 /**
@@ -39,13 +28,13 @@ export function readOrdersCsv(text: string, currency: string, columns: OrderColu
  * An order without an amount is refused, but some shops write an order with several products in several rows and
  * the amount only in the first: the other rows are skipped. An order of 0.00 is skipped too, because nothing was paid.
  */
-export function readOrderRows(rows: readonly (readonly unknown[])[], currency: string, columns: OrderColumns = {}): Order[] {
+export function readOrderRows(rows: Rows, currency: string, columns: OrderColumns = {}): Order[] {
   const header = findHeader(rows, columns);
   if (!header) {
     const first = rows.find((row) => row.some((cell) => text(cell) !== '')) ?? [];
     const names = Array.from(first, text).filter((name) => name !== '');
     const wanted = (['ref', 'amount', 'refund', 'id'] as const).filter((column) => required(column, columns)).map((column) => JSON.stringify(columns[column] ?? DEFAULTS[column]));
-    throw new KashfError(`no row of the orders has the columns ${wanted.join(' and ')}. The first row has: ${names.map((name) => JSON.stringify(name)).join(', ') || 'nothing'}`);
+    throw new KashfError(`no row of the orders has the columns ${wanted.join(' and ')}. The first row has: ${quoted(names) || 'nothing'}`);
   }
   const { index, at } = header;
 
@@ -58,7 +47,7 @@ export function readOrderRows(rows: readonly (readonly unknown[])[], currency: s
       const value = cell(column);
       if (text(value) === '') return 0;
       try {
-        return parseAmount(typeof value === 'number' ? value : text(value), currency);
+        return readMoney(value, currency);
       } catch {
         throw new KashfError(`${name}: ${JSON.stringify(value)} is not an amount in ${currency}`);
       }
@@ -85,24 +74,11 @@ function required(column: Column, columns: OrderColumns): boolean {
   return columns[column] !== undefined || column === 'ref' || column === 'amount';
 }
 
-function findHeader(rows: readonly (readonly unknown[])[], columns: OrderColumns): { index: number; at: Record<Column, number> } | undefined {
+function findHeader(rows: Rows, columns: OrderColumns): { index: number; at: Places<Column> } | undefined {
+  const names = Object.fromEntries((Object.keys(DEFAULTS) as Column[]).map((column) => [column, columns[column] ?? DEFAULTS[column]])) as Record<Column, string>;
   for (const [index, row] of rows.entries()) {
-    const names = Array.from(row, clean);
-    const at = {} as Record<Column, number>;
-    let complete = true;
-    for (const column of Object.keys(DEFAULTS) as Column[]) {
-      at[column] = names.indexOf(clean(columns[column] ?? DEFAULTS[column]));
-      if (at[column] < 0 && required(column, columns)) complete = false;
-    }
-    if (complete) return { index, at };
+    const at = findPlaces(row, names);
+    if ((Object.keys(DEFAULTS) as Column[]).every((column) => at[column] >= 0 || !required(column, columns))) return { index, at };
   }
   return undefined;
-}
-
-function text(cell: unknown): string {
-  return cell === undefined || cell === null ? '' : String(cell).trim();
-}
-
-function clean(cell: unknown): string {
-  return text(cell).replace(/\s+/g, ' ').toLowerCase();
 }
