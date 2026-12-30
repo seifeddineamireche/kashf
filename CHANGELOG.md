@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- New command `kashf report <report> --orders <file> --currency <code>`: reads the Excel or CSV report of any provider. `--map`
+  gives the names of the columns, and `--kind` the words for a sale and a refund.
+- `readReportCsv()` and `readReportRows()` do the same in the library.
+- An amount in your orders may have the code of the currency beside it, such as `SAR 100.00`.
+- When a CSV file of orders has other names of columns, the message now names them also when semicolons or tabs separate them.
+
 ## 0.2.0
 
 - New command `kashf tabby <report> --orders <file>`: compares Tabby's report with your orders, without writing code. It prints

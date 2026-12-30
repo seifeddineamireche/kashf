@@ -7,8 +7,8 @@
 [دليل بالعربية لأصحاب المتاجر](README.ar.md)
 
 kashf checks what a payment provider paid you against your own orders. It is a command for the terminal and a TypeScript
-library, with zero runtime dependencies, and it reads the settlement reports of **Tabby** and **Moyasar**. Reports of other providers work too, if
-you map their columns yourself.
+library, with zero runtime dependencies. It knows the settlement reports of **Tabby** and **Moyasar**, and it reads the
+Excel or CSV report of any other provider when you say what its columns are called.
 
 It finds:
 
@@ -83,6 +83,42 @@ If your columns have other names, give them with `--order-column`, `--amount-col
 
 The exit code is 0 when nothing is wrong, 1 when there are issues and 2 when something cannot be read. Your files stay on your
 computer: the command uses no network.
+
+### The report of any other provider
+
+New in 0.3.0. `kashf report` reads the Excel or CSV file of any provider. Say with `--map` what its columns are called, and
+with `--kind` what the words for a sale and a refund are. For this file:
+
+```csv
+Order No,Status,Gross,MDR,Net Payable
+1001,Settled,"1,000.00",28.75,971.25
+1002,Settled,425.85,34.50,391.35
+1001,Returned,200.00,0.00,200.00
+Transfer fee,,,5.75,-5.75
+Total,,,,1156.85
+```
+
+the command is (in one line):
+
+```sh
+npx @seifeddineamireche/kashf report payout.csv --orders orders.csv --currency SAR --map "order=Order No" --map "type=Status" --map "amount=Gross" --map "fee=MDR" --map "net=Net Payable" --kind "sale=Settled" --kind "refund=Returned" --fee-includes-vat --percent 2.5 --vat 15
+```
+
+| Column | Meaning |
+| --- | --- |
+| `order`, `id` | Your order number, or the provider's payment ID. One of them is needed |
+| `amount` | What the customer paid or got back. Needed |
+| `fee`, `net` | The fee, and what the line adds to the payout. One of them is needed, both are better |
+| `vat` | The VAT on the fee. If the fee includes it, add `--fee-includes-vat` |
+| `held` | What the provider keeps for now |
+| `type` | Sale or refund. Without it, a negative amount is a refund |
+| `currency` | With it, only the lines in `--currency` are read |
+
+- A column that is already called like this needs no `--map`. `--map "type="` leaves a column out.
+- If the amounts are in halalas or fils (19900 for 199.00), add `--minor-units`.
+- Signs are understood: a fee written as -3.50, or a refund written without a minus, as in the example.
+- When something is not clear, such as a word in the type column that kashf does not know, it stops and says so.
+- All other options of the table above work here too, except `--payout-date`: give a report of one payout.
 
 ## The library
 
@@ -177,7 +213,22 @@ The rates above are examples. kashf contains no rates of any provider: they are 
 
 ## Other providers
 
-Build the report yourself. Each line needs `amount`, `fee`, `vat` and `net` in minor units, and a `ref` or an `id`:
+`readReportCsv()` and `readReportRows()` read the report of any provider, as `kashf report` does:
+
+```ts
+import { readReportCsv } from '@seifeddineamireche/kashf';
+
+const report = readReportCsv(text, 'SAR', {
+  columns: { ref: 'Order No', type: 'Status', amount: 'Gross', fee: 'MDR', net: 'Net Payable' },
+  kinds: { Settled: 'sale', Returned: 'refund' },
+  feeIncludesVat: 15 // the fee includes 15% VAT
+});
+```
+
+For an Excel file, pass the rows of `readXlsx()` from `/xlsx` to `readReportRows()`. The columns are `ref`, `id`, `amount`,
+`fee`, `vat`, `net`, `held`, `type` and `currency`. `minorUnits: true` is for amounts in halalas or fils.
+
+If your data comes from an API, build the report yourself. Each line needs `amount`, `fee`, `vat` and `net` in minor units, and a `ref` or an `id`:
 
 ```ts
 const report = {
@@ -256,10 +307,11 @@ does not know. The message names the row or the field. It does not guess and doe
   data**.
 - Excel files: only the values are read, as they are stored in the file. Old files (.xls) and files with a password are
   refused.
-- The command reads the reports of Tabby. For Moyasar, use the library.
+- The command `kashf tabby` knows Tabby's columns. For Moyasar, use the library, or `kashf report` with the names of the columns.
 - One currency per report. Moyasar settlements that convert a currency are refused.
-- The CSV file that Moyasar sends by email is not read, because its documentation does not say in which unit the amounts are.
-- Tamara does not document the columns of its report publicly, so there is no reader for it. Map the columns yourself.
+- The documentation of the CSV file that Moyasar sends by email does not say in which unit the amounts are, and Tamara does not
+  document the columns of its report publicly. So kashf has no reader of its own for them: use `kashf report`, and look at the
+  file to see whether it needs `--minor-units`.
 - On a refund, only a percentage that comes back can be checked. If your contract also returns the fixed fee, or if the
   provider charges for a refund, leave `refundPercent` out.
 - Accounting entries and VAT returns are not part of kashf.
@@ -273,7 +325,7 @@ npm test
 ```
 
 One of the tests builds 3000 random reports with known mistakes and checks that kashf finds each of them, once, and nothing
-else. No test uses the network. On GitHub, the Excel files are also checked against `openpyxl`, in both directions.
+else. Another one writes 3000 random payouts in many layouts, and checks that `readReportCsv()` reads the same lines from all. No test uses the network. On GitHub, the Excel files are also checked against `openpyxl`, in both directions.
 
 ## License
 
