@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - New command `kashf report <report> --orders <file> --currency <code>`: reads the Excel or CSV report of any provider. `--map`
   gives the names of the columns, and `--kind` the words for a sale and a refund.
