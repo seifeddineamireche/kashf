@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A file of orders with two columns of the same name is refused, as a report already was. Before, the first one was used.
+
 ## 0.3.0
 
 - New command `kashf report <report> --orders <file> --currency <code>`: reads the Excel or CSV report of any provider. `--map`

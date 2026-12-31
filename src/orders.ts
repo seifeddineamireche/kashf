@@ -1,5 +1,5 @@
 import { KashfError } from './errors.js';
-import { findPlaces, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
+import { checkTwice, findPlaces, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
 import type { Order } from './types.js';
 
 /** The names of the columns in your file. Upper and lower case are the same. */
@@ -37,6 +37,7 @@ export function readOrderRows(rows: Rows, currency: string, columns: OrderColumn
     throw new KashfError(`no row of the orders has the columns ${wanted.join(' and ')}. The first row has: ${quoted(names) || 'nothing'}`);
   }
   const { index, at } = header;
+  checkTwice(rows[index]!, namesOf(columns), 'file of the orders');
 
   const orders: Order[] = [];
   const known = new Set<string>();
@@ -74,8 +75,12 @@ function required(column: Column, columns: OrderColumns): boolean {
   return columns[column] !== undefined || column === 'ref' || column === 'amount';
 }
 
+function namesOf(columns: OrderColumns): Record<Column, string> {
+  return Object.fromEntries((Object.keys(DEFAULTS) as Column[]).map((column) => [column, columns[column] ?? DEFAULTS[column]])) as Record<Column, string>;
+}
+
 function findHeader(rows: Rows, columns: OrderColumns): { index: number; at: Places<Column> } | undefined {
-  const names = Object.fromEntries((Object.keys(DEFAULTS) as Column[]).map((column) => [column, columns[column] ?? DEFAULTS[column]])) as Record<Column, string>;
+  const names = namesOf(columns);
   for (const [index, row] of rows.entries()) {
     const at = findPlaces(row, names);
     if ((Object.keys(DEFAULTS) as Column[]).every((column) => at[column] >= 0 || !required(column, columns))) return { index, at };

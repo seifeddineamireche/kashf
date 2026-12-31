@@ -37,4 +37,5 @@ test('says which row is wrong instead of skipping it', () => {
   refused('Name,Total\n1,10\n', /no row of the orders has the columns "order" and "amount"\. The first row has: "Name", "Total"/);
   refused('order,amount\n1,10\n', /the columns "order" and "amount" and "Refunded"/, { refund: 'Refunded' });
   refused('', /The first row has: nothing/);
+  refused('order,amount,Amount\n1,10,99\n', /the file of the orders has the column "amount" twice/);
 });
