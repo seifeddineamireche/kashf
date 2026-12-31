@@ -39,6 +39,16 @@ export function formatAmount(minor: number, currency: string): string {
 
 const AMOUNT = /^(\()?([-\u2212]?)\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*([-\u2212]?)(\))?$/;
 
+export interface AmountOptions {
+  /** For text such as "1.200,50" or "1 200,50", as French, German and Turkish spreadsheets write it. Default false. */
+  decimalComma?: boolean;
+}
+
+/** "1.200,50" and "1 200,50" as "1,200.50". */
+function pointed(text: string): string {
+  return text.replace(/[.,]|(?<=\d)[ \u00A0\u202F](?=\d)/g, (sign) => (sign === ',' ? '.' : ','));
+}
+
 /** The digits and separators of Arabic and Persian text as in "1,200.50", without the marks that only set the direction. */
 function western(text: string): string {
   return text
@@ -52,14 +62,14 @@ function western(text: string): string {
  * An amount from a file to minor units: "1,200.50" in SAR gives 120050. Text with more decimals than the
  * currency has is refused. A negative amount is written -50.00, 50.00- or (50.00), as accountants do. The digits can also be Arabic: "١٬٢٠٠٫٥٠". A number is rounded, because spreadsheet cells hold values like 4495.790000000001.
  */
-export function parseAmount(value: string | number, currency: string): number {
+export function parseAmount(value: string | number, currency: string, { decimalComma = false }: AmountOptions = {}): number {
   const decimals = currencyDecimals(currency);
   let minor: number;
   if (typeof value === 'number') {
     // toFixed(6) first, so that 1.005 (stored as 1.00499999999999989…) rounds like the number on the screen.
     minor = Math.sign(value) * Math.round(Number(`${Math.abs(value).toFixed(6)}e${decimals}`));
   } else {
-    const match = AMOUNT.exec(western(value).trim());
+    const match = AMOUNT.exec(western(decimalComma ? pointed(value) : value).trim());
     const [, open = '', before = '', whole = '', cents = '', after = '', close = ''] = match ?? [];
     const fraction = cents.replace(/0+$/, '');
     // One of these says that the amount is negative: -50.00, 50.00- or (50.00).

@@ -1,6 +1,6 @@
 import { parseCsv } from './csv.js';
 import { KashfError } from './errors.js';
-import { parseAmount } from './money.js';
+import { parseAmount, type AmountOptions } from './money.js';
 
 export type Rows = readonly (readonly unknown[])[];
 
@@ -66,19 +66,19 @@ const SIGNS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** An amount in a cell, with or without the currency beside it: "SAR 1,200.50", "1,200.50 ر.س" or "(SR 50.00)". */
-export function readMoney(cell: unknown, currency: string): number {
+export function readMoney(cell: unknown, currency: string, options?: AmountOptions): number {
   if (typeof cell === 'number') return parseAmount(cell, currency);
   const value = text(cell).replace(/[\u061C\u200E\u200F]/g, '').trim();
   // The longest first, and in Arabic often with a point at the end.
   const names = [currency, ...(SIGNS[currency] ?? [])].sort((a, b) => b.length - a.length).map((name) => name.replace(/[.$]/g, '\\$&'));
   const name = `(?:${names.join('|')})\\.?`;
   const before = value.replace(new RegExp(`^([(\\-\u2212]?)\\s*${name}\\s*`, 'i'), '$1');
-  return parseAmount(before !== value ? before : value.replace(new RegExp(`\\s*${name}\\s*([)\\-\u2212]?)$`, 'i'), '$1'), currency);
+  return parseAmount(before !== value ? before : value.replace(new RegExp(`\\s*${name}\\s*([)\\-\u2212]?)$`, 'i'), '$1'), currency, options);
 }
 
-export function isMoney(cell: unknown, currency: string): boolean {
+export function isMoney(cell: unknown, currency: string, options?: AmountOptions): boolean {
   try {
-    readMoney(cell, currency);
+    readMoney(cell, currency, options);
     return true;
   } catch {
     return false;

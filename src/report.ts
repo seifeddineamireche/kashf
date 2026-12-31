@@ -1,5 +1,5 @@
 import { KashfError } from './errors.js';
-import { currencyDecimals } from './money.js';
+import { currencyDecimals, type AmountOptions } from './money.js';
 import { checkTwice, clean, findPlaces, isSubtotal, isMoney, isTotal, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
 import type { LineKind, SettlementLine, SettlementReport } from './types.js';
 
@@ -25,7 +25,7 @@ export interface ReportColumns {
   currency?: string;
 }
 
-export interface ReportOptions {
+export interface ReportOptions extends AmountOptions {
   columns?: ReportColumns;
   /** What the words in the type column mean, for example `{ Captured: 'sale', Returned: 'refund' }`. */
   kinds?: Readonly<Record<string, LineKind>>;
@@ -94,7 +94,7 @@ export function readReportRows(rows: Rows, currency: string, options: ReportOpti
     const name = `row ${index + i + 2} of the report`;
     const cell = (column: Column): unknown => (at[column] < 0 ? undefined : row[at[column]]);
     if (MONEY.every((column) => text(cell(column)) === '')) return;
-    const words = Array.from(row, text).filter((word) => /\p{L}/u.test(word.toUpperCase().replace(currency, '')) && !isMoney(word, currency));
+    const words = Array.from(row, text).filter((word) => /\p{L}/u.test(word.toUpperCase().replace(currency, '')) && !isMoney(word, currency, options));
 
     const lineCurrency = text(cell('currency')).toUpperCase();
     if (lineCurrency !== '' && lineCurrency !== currency) {
@@ -105,7 +105,7 @@ export function readReportRows(rows: Rows, currency: string, options: ReportOpti
       const value = cell(column);
       if (text(value) === '') return undefined;
       try {
-        return options.minorUnits ? readWhole(value) : readMoney(value, currency);
+        return options.minorUnits ? readWhole(value) : readMoney(value, currency, options);
       } catch {
         throw new KashfError(`${name}: ${JSON.stringify(value)} is not ${options.minorUnits ? 'a whole number' : `an amount in ${currency}`}`);
       }

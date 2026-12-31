@@ -25,6 +25,17 @@ test('negative amounts are written in several ways', () => {
   for (const bad of ['(50.00', '50.00)', '(-50.00)', '-50.00-', '((50.00))', '()', '-']) assert.throws(() => parseAmount(bad, 'SAR'), KashfError, bad);
 });
 
+test('a comma can stand before the decimals, when you say so', () => {
+  const read = (text: string, currency = 'DZD') => parseAmount(text, currency, { decimalComma: true });
+  for (const text of ['1200,50', '1.200,50', '1 200,50', '1\u00A0200,50', '1\u202F200,5']) assert.equal(read(text), 120050, text);
+  assert.equal(read('1.200'), 120000);
+  assert.equal(read('1,200', 'TND'), 1200);
+  assert.equal(read('(12 345 678,90)'), -1234567890);
+  for (const bad of ['1,200.50', '1200.50', '12,345', '1 2,50', '1  200']) assert.throws(() => read(bad), KashfError, bad);
+  assert.throws(() => parseAmount('1200,50', 'DZD'), KashfError);
+  for (const locale of ['fr-DZ', 'fr-FR', 'de-DE', 'ar-DZ', 'ar-TN']) assert.equal(read(new Intl.NumberFormat(locale, { minimumFractionDigits: 2 }).format(-1234567.8)), -123456780, locale);
+});
+
 test('amounts with Arabic or Persian digits are read too', () => {
   for (const [text, minor] of [['١٬٢٠٠٫٥٠', 120050], ['١٢٠٠.٥', 120050], ['۱۲۳', 12300], ['\u061C-٥٠٫٠٠', -5000], ['\u200E-50.00\u200F', -5000]] as const) {
     assert.equal(parseAmount(text, 'SAR'), minor, text);

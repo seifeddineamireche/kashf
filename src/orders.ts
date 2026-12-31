@@ -1,4 +1,5 @@
 import { KashfError } from './errors.js';
+import type { AmountOptions } from './money.js';
 import { checkTwice, findPlaces, isSubtotal, isTotal, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
 import type { Order } from './types.js';
 
@@ -18,8 +19,8 @@ const DEFAULTS = { ref: 'order', amount: 'amount', refund: 'refund', id: 'paymen
 type Column = keyof typeof DEFAULTS;
 
 /** Reads orders from the text of a CSV file. The fields may be separated by commas, semicolons or tabs. */
-export function readOrdersCsv(source: string, currency: string, columns: OrderColumns = {}): Order[] {
-  return readOrderRows(readDelimited(source, (rows) => findHeader(rows, columns) !== undefined), currency, columns);
+export function readOrdersCsv(source: string, currency: string, columns: OrderColumns = {}, options: AmountOptions = {}): Order[] {
+  return readOrderRows(readDelimited(source, (rows) => findHeader(rows, columns) !== undefined), currency, columns, options);
 }
 
 /**
@@ -29,7 +30,7 @@ export function readOrdersCsv(source: string, currency: string, columns: OrderCo
  * the amount only in the first: the other rows are skipped. An order of 0.00 is skipped too, because nothing was paid,
  * and so is a row that starts with "Total".
  */
-export function readOrderRows(rows: Rows, currency: string, columns: OrderColumns = {}): Order[] {
+export function readOrderRows(rows: Rows, currency: string, columns: OrderColumns = {}, options: AmountOptions = {}): Order[] {
   const header = findHeader(rows, columns);
   if (!header) {
     const first = rows.find((row) => row.some((cell) => text(cell) !== '')) ?? [];
@@ -49,7 +50,7 @@ export function readOrderRows(rows: Rows, currency: string, columns: OrderColumn
       const value = cell(column);
       if (text(value) === '') return 0;
       try {
-        return readMoney(value, currency);
+        return readMoney(value, currency, options);
       } catch {
         throw new KashfError(`${name}: ${JSON.stringify(value)} is not an amount in ${currency}`);
       }

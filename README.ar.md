@@ -156,6 +156,7 @@ npx @seifeddineamireche/kashf report payout.xlsx --orders orders.xlsx --currency
 | `--kind` | معنى كلمة في عمود النوع، مثل `"refund=مرتجع"` |
 | `--fee-includes-vat` | العمولة في التقرير تشمل الضريبة |
 | `--minor-units` | المبالغ في التقرير بالهللة أو الفلس |
+| `--decimal-comma` | المبالغ مكتوبة مثل `1.200,50` أو `1 200,50`. اكتب بعده `orders` لملف طلباتك، أو `report` لتقرير بوابة الدفع، أو `both` لهما معاً |
 | `--lang ar` | النتيجة بالعربية |
 | `--out` | يكتب الملاحظات في ملف جديد ينتهي بـ `.xlsx` أو `.csv`. لا يستبدل ملفاً موجوداً أبداً |
 

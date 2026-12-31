@@ -52,6 +52,9 @@ The columns of your orders, if they have other names:
   --refund-column <name>   what you gave back
   --id-column <name>       the payment ID of the provider
 
+The files:
+  --decimal-comma <file>   orders, report or both: the amounts are written 1.200,50 or 1 200,50
+
 The result:
   --lang <en|ar>         language, en without it
   --out <file>           writes the issues to a new file, issues.xlsx or issues.csv
@@ -77,6 +80,7 @@ const OPTIONS = {
   'amount-column': { type: 'string' },
   'refund-column': { type: 'string' },
   'id-column': { type: 'string' },
+  'decimal-comma': { type: 'string' },
   lang: { type: 'string' },
   out: { type: 'string' },
   json: { type: 'boolean' },
@@ -118,6 +122,9 @@ function check(args: string[], terminal: Terminal): number {
   if (values.orders === undefined) throw new KashfError('--orders <file> is missing: a file with the columns "order" and "amount"');
   const language = values.lang ?? 'en';
   if (language !== 'en' && language !== 'ar') throw new KashfError('--lang is en or ar');
+  const comma = values['decimal-comma'];
+  if (comma !== undefined && !COMMA_FILES.includes(comma)) throw new KashfError(`--decimal-comma is ${COMMA_FILES.join(', ')}: the file with amounts such as 1.200,50`);
+  if (provider === 'tabby' && comma !== undefined && comma !== 'orders') throw new KashfError('--decimal-comma orders is the only one for "kashf tabby": Tabby writes a point');
   const target = values.out === undefined ? undefined : resolve(terminal.cwd, values.out);
   if (target !== undefined && !/\.(xlsx|csv)$/i.test(target)) throw new KashfError('--out needs a name that ends in .xlsx or .csv');
   // An existing file is never replaced: it could be the orders.
@@ -139,7 +146,7 @@ function check(args: string[], terminal: Terminal): number {
     ...(values['amount-column'] !== undefined && { amount: values['amount-column'] }),
     ...(values['refund-column'] !== undefined && { refund: values['refund-column'] }),
     ...(values['id-column'] !== undefined && { id: values['id-column'] })
-  });
+  }, comma === 'orders' || comma === 'both');
   const money = (name: 'fixed' | 'max' | 'received'): number | undefined => {
     const value = values[name];
     if (value === undefined) return undefined;
@@ -206,6 +213,7 @@ function onePayout(report: SettlementReport, date: string | undefined, needsOne:
 const PERCENT = /^\d+(\.\d+)?%?$/;
 const ONLY_REPORT = ['map', 'kind', 'fee-includes-vat', 'minor-units'] as const;
 const COLUMN_NAMES = ['order', 'id', 'amount', 'fee', 'vat', 'net', 'held', 'type', 'currency'];
+const COMMA_FILES = ['orders', 'report', 'both'];
 const KIND_NAMES = ['sale', 'refund', 'chargeback', 'other'];
 
 type Values = {
@@ -215,6 +223,7 @@ type Values = {
   kind?: string[];
   'fee-includes-vat'?: boolean;
   'minor-units'?: boolean;
+  'decimal-comma'?: string;
   'payout-date'?: string;
 };
 
@@ -242,7 +251,8 @@ function readOther(bytes: Uint8Array, name: string, currency: string, values: Va
     columns,
     kinds,
     ...(values['fee-includes-vat'] && { feeIncludesVat: Number(values.vat!.replace('%', '')) }),
-    ...(values['minor-units'] && { minorUnits: true })
+    ...(values['minor-units'] && { minorUnits: true }),
+    decimalComma: values['decimal-comma'] === 'report' || values['decimal-comma'] === 'both'
   };
   try {
     return isXlsx(bytes) ? readReportRows(onlySheet(bytes, 'the report'), currency, options) : readReportCsv(decode(bytes, name), currency, options);
@@ -251,6 +261,7 @@ function readOther(bytes: Uint8Array, name: string, currency: string, values: Va
     let hint = '';
     if (error.message.startsWith('the report has no column')) hint = '. Say which is which, for example --map "order=Order No"';
     if (error.message.includes('has words that kashf does not know')) hint = ': --kind "sale=Captured", or --map "type="';
+    if (!options.decimalComma && !options.minorUnits && COMMA_AMOUNT.test(error.message)) hint = '. If the comma stands before the decimals, add --decimal-comma report';
     throw new KashfError(`${name}: ${error.message}${hint}`);
   }
 }
@@ -271,16 +282,21 @@ function onlySheet(bytes: Uint8Array, what: string): readonly (readonly unknown[
   return sheets[0]?.rows ?? [];
 }
 
-function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns): Order[] {
+function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns, decimalComma: boolean): Order[] {
   try {
-    if (!isXlsx(bytes)) return readOrdersCsv(decode(bytes, name), currency, columns);
-    return readOrderRows(onlySheet(bytes, 'the orders'), currency, columns);
+    if (!isXlsx(bytes)) return readOrdersCsv(decode(bytes, name), currency, columns, { decimalComma });
+    return readOrderRows(onlySheet(bytes, 'the orders'), currency, columns, { decimalComma });
   } catch (error) {
     if (!(error instanceof KashfError)) throw error;
-    const hint = error.message.startsWith('no row of the orders') ? '. Name your columns with --order-column and --amount-column' : '';
+    let hint = '';
+    if (error.message.startsWith('no row of the orders')) hint = '. Name your columns with --order-column and --amount-column';
+    if (!decimalComma && COMMA_AMOUNT.test(error.message)) hint = '. If the comma stands before the decimals, add --decimal-comma orders';
     throw new KashfError(`${name}: ${error.message}${hint}`);
   }
 }
+
+/** The message about an amount such as "12,50". */
+const COMMA_AMOUNT = /: "[^"]*\d,\d+[^"\d]*" is not an amount/;
 
 function read(name: string, terminal: Terminal): Uint8Array {
   try {

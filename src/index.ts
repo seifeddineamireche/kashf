@@ -6,7 +6,7 @@ export { readOrderRows, readOrdersCsv, type OrderColumns } from './orders.js';
 export { readReportCsv, readReportRows, type ReportColumns, type ReportOptions } from './report.js';
 export { issuesToCsv } from './export.js';
 export { parseCsv } from './csv.js';
-export { CURRENCY_DECIMALS, currencyDecimals, formatAmount, parseAmount } from './money.js';
+export { CURRENCY_DECIMALS, currencyDecimals, formatAmount, parseAmount, type AmountOptions } from './money.js';
 export { KashfError } from './errors.js';
 export type {
   Issue,

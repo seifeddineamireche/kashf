@@ -236,3 +236,16 @@ test('a mistake in the names of the columns gives one clear line too', () => {
   assert.match(kashf(...start, '--map', 'order=Order No', '--map', 'amount=Gross', '--map', 'net=Net Payable').out, /Order 1001: /);
   assert.equal(kashf(...good, '--percent', '3', '--vat', '0').code, 1);
 });
+
+test('files whose amounts have a comma before the decimals', () => {
+  put('comma.csv', 'order;amount\n1001;1 000,00\n1002;425,85\n');
+  put('comma-report.csv', 'order;amount;fee;net\n1001;1.000,00;25,00;975,00\n1002;425,85;0,00;425,85\n');
+  const args = ['report', 'comma-report.csv', '--orders', 'comma.csv', '--currency', 'DZD'];
+  assert.match(kashf(...args).err, /"1\.000,00" is not an amount in DZD\. If the comma stands before the decimals, add --decimal-comma report/);
+  assert.match(kashf(...args, '--decimal-comma', 'report').err, /comma\.csv: row 2 of the orders: .* add --decimal-comma orders/);
+  const { code, out } = kashf(...args, '--decimal-comma', 'both');
+  assert.equal(code, 0);
+  assert.match(out, /^Payout in the report: 1400\.85 DZD$/m);
+  assert.match(kashf(...args, '--decimal-comma', 'yes').err, /--decimal-comma is orders, report, both/);
+  assert.match(kashf('tabby', 'report.xlsx', '--orders', 'comma.csv', '--decimal-comma', 'both').err, /only one for "kashf tabby"/);
+});

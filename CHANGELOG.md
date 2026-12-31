@@ -8,6 +8,7 @@
 - Negative amounts are also read when they are written `(50.00)` or `50.00-`.
 - An amount in the orders or in the report of any provider may have the sign of its currency beside it, such as `ر.س`, `SR` or
   `د.إ`. Before, only the code was read, such as `SAR`.
+- New option `--decimal-comma` for files whose amounts are written `1.200,50` or `1 200,50`. In the library, it is `decimalComma`.
 
 ## 0.3.0
 
