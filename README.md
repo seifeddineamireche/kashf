@@ -279,6 +279,7 @@ too high is one issue that includes the VAT on the difference, and the bank tran
 `readOrdersCsv(text, currency, columns)` reads them from a CSV file, and `readOrderRows(rows, currency, columns)` from the rows
 of a spreadsheet, for example those of `readXlsx()`. `columns` has the names of your columns if they are not `order`, `amount`,
 `refund` and `payment_id`. When an order has several products, and so several rows, the amount may stand in the first row only.
+A row that starts with "Total" is skipped.
 
 ### How orders are matched
 

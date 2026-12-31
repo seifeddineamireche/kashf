@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A file of orders with two columns of the same name is refused, as a report already was. Before, the first one was used.
+- A row with the sums at the end of the orders is skipped. Before, it was reported as a sale that is missing in the report.
 
 ## 0.3.0
 

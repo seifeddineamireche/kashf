@@ -29,6 +29,15 @@ test('an order with several products has its amount in the first row only', () =
   assert.deepEqual(readOrdersCsv('order,amount,product\n1,30.00,a\n1,,b\n1,,c\n\n2,0.00,free\n', 'SAR'), [{ ref: '1', amount: 3000 }]);
 });
 
+test('the row with the sums is not an order', () => {
+  const expected = [{ ref: '1', amount: 1000 }, { ref: '2', amount: 500 }];
+  for (const sums of ['Total,,15.00', ',Total:,15.00', 'المجموع,,15.00', 'Subtotal,,15.00\nGrand total,,15.00']) {
+    assert.deepEqual(readOrdersCsv(`order,date,amount\n1,2026-11-01,10.00\n2,2026-11-01,5.00\n${sums}\n`, 'SAR'), expected, sums);
+  }
+  // In a row with an order number, the word is part of something else.
+  assert.deepEqual(readOrdersCsv('order,product,amount\n1,Total Care,10.00\n', 'SAR'), [{ ref: '1', amount: 1000 }]);
+});
+
 test('says which row is wrong instead of skipping it', () => {
   const refused = (text: string, message: RegExp, columns = {}) => assert.throws(() => readOrdersCsv(text, 'SAR', columns), (error) => error instanceof KashfError && message.test(error.message));
   refused('order,amount\n1,10\n2,\n', /row 3 of the orders: order 2 has no amount/);

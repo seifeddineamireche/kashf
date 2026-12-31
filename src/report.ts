@@ -1,6 +1,6 @@
 import { KashfError } from './errors.js';
 import { currencyDecimals } from './money.js';
-import { checkTwice, clean, findPlaces, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
+import { checkTwice, clean, findPlaces, isSubtotal, isTotal, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
 import type { LineKind, SettlementLine, SettlementReport } from './types.js';
 
 /** The names of the columns in the report. Upper and lower case are the same. An empty name leaves a column out. */
@@ -62,9 +62,6 @@ const KINDS: Readonly<Record<string, LineKind>> = {
   chargeback: 'chargeback'
 };
 
-const TOTAL = /^(grand total|totals?|الإجمالي|الاجمالي|المجموع)( |:|$)/;
-const SUBTOTAL = /^(sub-?total|sub total|المجموع الفرعي)/;
-
 /** Reads the report of any provider from the text of a CSV file. The fields may be separated by commas, semicolons or tabs. */
 export function readReportCsv(source: string, currency: string, options: ReportOptions = {}): SettlementReport {
   const names = namesOf(options);
@@ -117,9 +114,9 @@ export function readReportRows(rows: Rows, currency: string, options: ReportOpti
     const id = text(cell('id'));
     // "Total" may stand in the first column, which can be the one for the order number. In a line with an order number,
     // it is part of something else, such as a name. Some reports have a last line with nothing but the sums.
-    const labels = (ref || id ? [ref || id] : words).map(clean);
-    if (labels.some((label) => SUBTOTAL.test(label))) return;
-    if (labels.length === 0 || labels.some((label) => TOTAL.test(label))) {
+    const labels = ref || id ? [ref || id] : words;
+    if (labels.some(isSubtotal)) return;
+    if (labels.length === 0 || labels.some(isTotal)) {
       const value = money('net');
       if (value === undefined) return;
       if (total && total.value !== value) throw new KashfError(`${name}: there is already a line with another total`);

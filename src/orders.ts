@@ -1,5 +1,5 @@
 import { KashfError } from './errors.js';
-import { checkTwice, findPlaces, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
+import { checkTwice, findPlaces, isSubtotal, isTotal, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
 import type { Order } from './types.js';
 
 /** The names of the columns in your file. Upper and lower case are the same. */
@@ -26,7 +26,8 @@ export function readOrdersCsv(source: string, currency: string, columns: OrderCo
  * Reads orders from the rows of a spreadsheet, as arrays of cells. The columns are found by name.
  *
  * An order without an amount is refused, but some shops write an order with several products in several rows and
- * the amount only in the first: the other rows are skipped. An order of 0.00 is skipped too, because nothing was paid.
+ * the amount only in the first: the other rows are skipped. An order of 0.00 is skipped too, because nothing was paid,
+ * and so is a row that starts with "Total".
  */
 export function readOrderRows(rows: Rows, currency: string, columns: OrderColumns = {}): Order[] {
   const header = findHeader(rows, columns);
@@ -55,6 +56,8 @@ export function readOrderRows(rows: Rows, currency: string, columns: OrderColumn
     };
     const ref = text(cell('ref'));
     const id = text(cell('id'));
+    // Many lists end with the sums. "Total" can stand in the column for the order number, or in any other one.
+    if ((ref || id ? [ref || id] : Array.from(row, text)).some((label) => isTotal(label) || isSubtotal(label))) return;
     const amount = money('amount');
     const refund = Math.abs(money('refund'));
     const about = { ...(ref && { ref }), ...(id && { id }) };

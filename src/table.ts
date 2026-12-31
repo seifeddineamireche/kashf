@@ -13,6 +13,18 @@ export function clean(cell: unknown): string {
   return text(cell).replace(/\s+/g, ' ').toLowerCase();
 }
 
+const TOTAL = /^(grand total|totals?|الإجمالي|الاجمالي|المجموع)( |:|$)/;
+const SUBTOTAL = /^(sub-?total|sub total|المجموع الفرعي)/;
+
+/** Whether a line starts like the one with the sums. Test for a subtotal first: in Arabic, it starts with the same word. */
+export function isTotal(label: string): boolean {
+  return TOTAL.test(clean(label));
+}
+
+export function isSubtotal(label: string): boolean {
+  return SUBTOTAL.test(clean(label));
+}
+
 /**
  * The rows of a CSV text whose fields may be separated by commas, semicolons or tabs: the first that fits. When none
  * does, the one with the most columns, so that a message can name them.
