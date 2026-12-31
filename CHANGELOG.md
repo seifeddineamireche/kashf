@@ -5,6 +5,7 @@
 - A file of orders with two columns of the same name is refused, as a report already was. Before, the first one was used.
 - A row with the sums at the end of the orders is skipped. Before, it was reported as a sale that is missing in the report.
 - Amounts with Arabic or Persian digits are read, such as `١٬٢٠٠٫٥٠`.
+- Negative amounts are also read when they are written `(50.00)` or `50.00-`.
 
 ## 0.3.0
 

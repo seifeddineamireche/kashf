@@ -20,6 +20,11 @@ test('amounts are read and written with the decimals of the currency', () => {
   assert.throws(() => formatAmount(1.5, 'SAR'), KashfError);
 });
 
+test('negative amounts are written in several ways', () => {
+  for (const text of ['-50.00', '- 50.00', '50.00-', '50.00 -', '50.00\u2212', '(50.00)', '( 50.00 )', '(٥٠٫٠٠)']) assert.equal(parseAmount(text, 'SAR'), -5000, text);
+  for (const bad of ['(50.00', '50.00)', '(-50.00)', '-50.00-', '((50.00))', '()', '-']) assert.throws(() => parseAmount(bad, 'SAR'), KashfError, bad);
+});
+
 test('amounts with Arabic or Persian digits are read too', () => {
   for (const [text, minor] of [['١٬٢٠٠٫٥٠', 120050], ['١٢٠٠.٥', 120050], ['۱۲۳', 12300], ['\u061C-٥٠٫٠٠', -5000], ['\u200E-50.00\u200F', -5000]] as const) {
     assert.equal(parseAmount(text, 'SAR'), minor, text);

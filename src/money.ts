@@ -37,7 +37,7 @@ export function formatAmount(minor: number, currency: string): string {
   return `${minor < 0 ? '-' : ''}${digits.slice(0, -decimals)}.${digits.slice(-decimals)}`;
 }
 
-const AMOUNT = /^([-\u2212]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?$/;
+const AMOUNT = /^(\()?([-\u2212]?)\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*([-\u2212]?)(\))?$/;
 
 /** The digits and separators of Arabic and Persian text as in "1,200.50", without the marks that only set the direction. */
 function western(text: string): string {
@@ -50,7 +50,7 @@ function western(text: string): string {
 
 /**
  * An amount from a file to minor units: "1,200.50" in SAR gives 120050. Text with more decimals than the
- * currency has is refused. The digits can also be Arabic: "١٬٢٠٠٫٥٠". A number is rounded, because spreadsheet cells hold values like 4495.790000000001.
+ * currency has is refused. A negative amount is written -50.00, 50.00- or (50.00), as accountants do. The digits can also be Arabic: "١٬٢٠٠٫٥٠". A number is rounded, because spreadsheet cells hold values like 4495.790000000001.
  */
 export function parseAmount(value: string | number, currency: string): number {
   const decimals = currencyDecimals(currency);
@@ -60,12 +60,15 @@ export function parseAmount(value: string | number, currency: string): number {
     minor = Math.sign(value) * Math.round(Number(`${Math.abs(value).toFixed(6)}e${decimals}`));
   } else {
     const match = AMOUNT.exec(western(value).trim());
-    const fraction = (match?.[3] ?? '').replace(/0+$/, '');
-    if (!match || fraction.length > decimals) {
+    const [, open = '', before = '', whole = '', cents = '', after = '', close = ''] = match ?? [];
+    const fraction = cents.replace(/0+$/, '');
+    // One of these says that the amount is negative: -50.00, 50.00- or (50.00).
+    const signs = open + before + after;
+    if (!match || fraction.length > decimals || signs.length > 1 || (open === '') !== (close === '')) {
       throw new KashfError(`${JSON.stringify(value)} is not an amount in ${currency}`);
     }
-    minor = Number(match[2]!.replaceAll(',', '') + fraction.padEnd(decimals, '0'));
-    if (match[1]) minor = -minor;
+    minor = Number(whole.replaceAll(',', '') + fraction.padEnd(decimals, '0'));
+    if (signs) minor = -minor;
   }
   if (!Number.isSafeInteger(minor)) throw new KashfError(`${JSON.stringify(value)} is not an amount in ${currency}`);
   return minor || 0;
