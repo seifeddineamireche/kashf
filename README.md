@@ -78,6 +78,7 @@ If your columns have other names, give them with `--order-column`, `--amount-col
 | `--payout-date 2026-11-03` | Only this payout, for the CSV file of **Generate report**, which holds many |
 | `--currency SAR` | Only this currency |
 | `--decimal-comma orders` | The amounts in your orders are written `1.200,50` or `1 200,50`, as in French spreadsheets |
+| `--orders-sheet Orders` | The sheet with your orders, if the Excel file has several |
 | `--lang ar` | The result in Arabic |
 | `--out issues.xlsx` | Writes the issues to a new Excel or CSV file. A file that exists is never replaced |
 | `--json` | Prints the whole result for another program |
@@ -118,6 +119,7 @@ npx @seifeddineamireche/kashf report payout.csv --orders orders.csv --currency S
 - A column that is already called like this needs no `--map`. `--map "type="` leaves a column out.
 - If the amounts are in halalas or fils (19900 for 199.00), add `--minor-units`.
 - If the amounts are written `1.200,50`, add `--decimal-comma report`, or `both` if your orders are too.
+- If the Excel file has several sheets, choose one with `--report-sheet`.
 - Signs are understood: a fee written as -3.50, or a refund written without a minus, as in the example.
 - When something is not clear, such as a word in the type column that kashf does not know, it stops and says so.
 - All other options of the table above work here too, except `--payout-date`: give a report of one payout.

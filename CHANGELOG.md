@@ -9,6 +9,7 @@
 - An amount in the orders or in the report of any provider may have the sign of its currency beside it, such as `ر.س`, `SR` or
   `د.إ`. Before, only the code was read, such as `SAR`.
 - New option `--decimal-comma` for files whose amounts are written `1.200,50` or `1 200,50`. In the library, it is `decimalComma`.
+- New options `--orders-sheet` and `--report-sheet` choose a sheet of an Excel file that has several.
 
 ## 0.3.0
 

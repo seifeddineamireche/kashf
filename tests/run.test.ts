@@ -203,7 +203,7 @@ test('the report can be an Excel file, and hold halalas', () => {
   put('halalas.csv', 'order,amount\n1001,100\n1002,-40\n');
   assert.equal(kashf('report', 'other.xlsx', '--orders', 'halalas.csv', '--currency', 'SAR', '--minor-units', '--received', '57').code, 0);
   put('two.xlsx', xlsx({ A: '', B: '' }));
-  assert.match(kashf('report', 'two.xlsx', '--orders', 'halalas.csv', '--currency', 'SAR').err, /two\.xlsx: the file has the sheets "A", "B": save the one with the report/);
+  assert.match(kashf('report', 'two.xlsx', '--orders', 'halalas.csv', '--currency', 'SAR').err, /two\.xlsx: the file has the sheets "A", "B": choose the one with the report with --report-sheet/);
 });
 
 test('a mistake in the names of the columns gives one clear line too', () => {
@@ -248,4 +248,15 @@ test('files whose amounts have a comma before the decimals', () => {
   assert.match(out, /^Payout in the report: 1400\.85 DZD$/m);
   assert.match(kashf(...args, '--decimal-comma', 'yes').err, /--decimal-comma is orders, report, both/);
   assert.match(kashf('tabby', 'report.xlsx', '--orders', 'comma.csv', '--decimal-comma', 'both').err, /only one for "kashf tabby"/);
+});
+
+test('one sheet of an Excel file with several can be chosen', () => {
+  put('sheets.xlsx', xlsx({ Info: sheetData([['x', 1]]), 'My orders': sheetData([['order', 'amount'], ['1001', 100]]), Payout: sheetData([['order', 'amount', 'fee'], ['1001', 100, 0]]) }));
+  const args = ['report', 'sheets.xlsx', '--orders', 'sheets.xlsx', '--currency', 'SAR'];
+  assert.match(kashf(...args).err, /the file has the sheets "Info", "My orders", "Payout": choose the one with the report with --report-sheet/);
+  assert.match(kashf(...args, '--report-sheet', 'Payout').err, /choose the one with the orders with --orders-sheet/);
+  assert.equal(kashf(...args, '--report-sheet', 'payout', '--orders-sheet', 'My orders').code, 0);
+  assert.match(kashf(...args, '--report-sheet', 'Pay').err, /there is no sheet "Pay", only "Info", "My orders", "Payout"/);
+  assert.match(kashf('tabby', 'report.xlsx', '--orders', 'orders.csv', '--orders-sheet', 'x').err, /--orders-sheet is for an Excel file: a CSV file has no sheets/);
+  assert.match(kashf('tabby', 'report.xlsx', '--orders', 'orders.csv', '--report-sheet', 'x').err, /--report-sheet is for "kashf report"/);
 });

@@ -7,6 +7,7 @@ import { formatAmount, parseAmount } from './money.js';
 import { readOrderRows, readOrdersCsv, type OrderColumns } from './orders.js';
 import { reconcile } from './reconcile.js';
 import { readReportCsv, readReportRows, type ReportColumns, type ReportOptions } from './report.js';
+import { clean, quoted } from './table.js';
 import { readTabbyCsv } from './tabby.js';
 import type { LineKind, Order, Rates, ReconcileResult, SettlementReport } from './types.js';
 import { issuesToXlsx, readTabbyXlsx, readXlsx } from './xlsx.js';
@@ -54,6 +55,8 @@ The columns of your orders, if they have other names:
 
 The files:
   --decimal-comma <file>   orders, report or both: the amounts are written 1.200,50 or 1 200,50
+  --orders-sheet <name>    the sheet of an Excel file that has your orders, if it has several
+  --report-sheet <name>    the same for the report of another provider
 
 The result:
   --lang <en|ar>         language, en without it
@@ -81,6 +84,8 @@ const OPTIONS = {
   'refund-column': { type: 'string' },
   'id-column': { type: 'string' },
   'decimal-comma': { type: 'string' },
+  'orders-sheet': { type: 'string' },
+  'report-sheet': { type: 'string' },
   lang: { type: 'string' },
   out: { type: 'string' },
   json: { type: 'boolean' },
@@ -146,7 +151,7 @@ function check(args: string[], terminal: Terminal): number {
     ...(values['amount-column'] !== undefined && { amount: values['amount-column'] }),
     ...(values['refund-column'] !== undefined && { refund: values['refund-column'] }),
     ...(values['id-column'] !== undefined && { id: values['id-column'] })
-  }, comma === 'orders' || comma === 'both');
+  }, comma === 'orders' || comma === 'both', values['orders-sheet']);
   const money = (name: 'fixed' | 'max' | 'received'): number | undefined => {
     const value = values[name];
     if (value === undefined) return undefined;
@@ -211,7 +216,7 @@ function onePayout(report: SettlementReport, date: string | undefined, needsOne:
 }
 
 const PERCENT = /^\d+(\.\d+)?%?$/;
-const ONLY_REPORT = ['map', 'kind', 'fee-includes-vat', 'minor-units'] as const;
+const ONLY_REPORT = ['map', 'kind', 'fee-includes-vat', 'minor-units', 'report-sheet'] as const;
 const COLUMN_NAMES = ['order', 'id', 'amount', 'fee', 'vat', 'net', 'held', 'type', 'currency'];
 const COMMA_FILES = ['orders', 'report', 'both'];
 const KIND_NAMES = ['sale', 'refund', 'chargeback', 'other'];
@@ -224,6 +229,7 @@ type Values = {
   'fee-includes-vat'?: boolean;
   'minor-units'?: boolean;
   'decimal-comma'?: string;
+  'report-sheet'?: string;
   'payout-date'?: string;
 };
 
@@ -254,8 +260,9 @@ function readOther(bytes: Uint8Array, name: string, currency: string, values: Va
     ...(values['minor-units'] && { minorUnits: true }),
     decimalComma: values['decimal-comma'] === 'report' || values['decimal-comma'] === 'both'
   };
+  const sheet = values['report-sheet'];
   try {
-    return isXlsx(bytes) ? readReportRows(onlySheet(bytes, 'the report'), currency, options) : readReportCsv(decode(bytes, name), currency, options);
+    return isXlsx(bytes) ? readReportRows(oneSheet(bytes, 'report', sheet), currency, options) : readReportCsv(decodeCsv(bytes, name, 'report', sheet), currency, options);
   } catch (error) {
     if (!(error instanceof KashfError)) throw error;
     let hint = '';
@@ -276,16 +283,27 @@ function pairs(option: string, values: string[] | undefined, keys: readonly stri
   });
 }
 
-function onlySheet(bytes: Uint8Array, what: string): readonly (readonly unknown[])[] {
+function oneSheet(bytes: Uint8Array, what: 'orders' | 'report', name: string | undefined): readonly (readonly unknown[])[] {
   const sheets = readXlsx(bytes);
-  if (sheets.length > 1) throw new KashfError(`the file has the sheets ${sheets.map((sheet) => JSON.stringify(sheet.name)).join(', ')}: save the one with ${what} as a file of its own`);
+  const names = quoted(sheets.map((sheet) => sheet.name));
+  if (name !== undefined) {
+    const sheet = sheets.find((other) => clean(other.name) === clean(name));
+    if (!sheet) throw new KashfError(`there is no sheet ${JSON.stringify(name)}, only ${names}`);
+    return sheet.rows;
+  }
+  if (sheets.length > 1) throw new KashfError(`the file has the sheets ${names}: choose the one with the ${what} with --${what}-sheet`);
   return sheets[0]?.rows ?? [];
 }
 
-function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns, decimalComma: boolean): Order[] {
+function decodeCsv(bytes: Uint8Array, name: string, what: 'orders' | 'report', sheet: string | undefined): string {
+  if (sheet !== undefined) throw new KashfError(`--${what}-sheet is for an Excel file: a CSV file has no sheets`);
+  return decode(bytes, name);
+}
+
+function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns, decimalComma: boolean, sheet: string | undefined): Order[] {
   try {
-    if (!isXlsx(bytes)) return readOrdersCsv(decode(bytes, name), currency, columns, { decimalComma });
-    return readOrderRows(onlySheet(bytes, 'the orders'), currency, columns, { decimalComma });
+    if (!isXlsx(bytes)) return readOrdersCsv(decodeCsv(bytes, name, 'orders', sheet), currency, columns, { decimalComma });
+    return readOrderRows(oneSheet(bytes, 'orders', sheet), currency, columns, { decimalComma });
   } catch (error) {
     if (!(error instanceof KashfError)) throw error;
     let hint = '';
