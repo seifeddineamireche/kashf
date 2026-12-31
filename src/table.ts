@@ -45,14 +45,44 @@ export function readDelimited(source: string, fits: (rows: string[][]) => boolea
   return widest ?? parseCsv(source);
 }
 
-/** An amount in a cell, with or without the code of the currency beside it. */
+/** How shops and spreadsheets write the currencies beside an amount, other than with the code. */
+const SIGNS: Readonly<Record<string, readonly string[]>> = {
+  AED: ['د.إ', 'درهم', 'Dhs', 'Dh'],
+  BHD: ['د.ب', 'BD'],
+  DZD: ['د.ج', 'دج', 'DA'],
+  EGP: ['ج.م', 'E£', 'LE'],
+  EUR: ['€'],
+  GBP: ['£', 'UK£'],
+  IQD: ['د.ع'],
+  JOD: ['د.أ', 'JD'],
+  KWD: ['د.ك', 'KD'],
+  LYD: ['د.ل'],
+  MAD: ['د.م', 'DH'],
+  OMR: ['ر.ع', 'RO'],
+  QAR: ['ر.ق', 'QR'],
+  SAR: ['ر.س', 'ريال', '\u20C1', '\uFDFC', 'SR'],
+  TND: ['د.ت', 'DT'],
+  USD: ['$', 'US$']
+};
+
+/** An amount in a cell, with or without the currency beside it: "SAR 1,200.50", "1,200.50 ر.س" or "(SR 50.00)". */
 export function readMoney(cell: unknown, currency: string): number {
   if (typeof cell === 'number') return parseAmount(cell, currency);
-  const value = text(cell);
-  const upper = value.toUpperCase();
-  if (upper.startsWith(currency)) return parseAmount(value.slice(currency.length), currency);
-  if (upper.endsWith(currency)) return parseAmount(value.slice(0, -currency.length), currency);
-  return parseAmount(value, currency);
+  const value = text(cell).replace(/[\u061C\u200E\u200F]/g, '').trim();
+  // The longest first, and in Arabic often with a point at the end.
+  const names = [currency, ...(SIGNS[currency] ?? [])].sort((a, b) => b.length - a.length).map((name) => name.replace(/[.$]/g, '\\$&'));
+  const name = `(?:${names.join('|')})\\.?`;
+  const before = value.replace(new RegExp(`^([(\\-\u2212]?)\\s*${name}\\s*`, 'i'), '$1');
+  return parseAmount(before !== value ? before : value.replace(new RegExp(`\\s*${name}\\s*([)\\-\u2212]?)$`, 'i'), '$1'), currency);
+}
+
+export function isMoney(cell: unknown, currency: string): boolean {
+  try {
+    readMoney(cell, currency);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function quoted(names: readonly string[]): string {

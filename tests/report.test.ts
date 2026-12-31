@@ -215,3 +215,9 @@ test('3000 random reports are read as what they say', () => {
     assert.equal(report.total, hasNet ? total : undefined);
   }
 });
+
+test('the sign of the currency beside an amount is not the name of a line', () => {
+  const report = readReportCsv('order,amount,fee,net,note\n1,100.00 ر.س,2.00 ر.س,98.00 ر.س,\n,,,5.00- ر.س,Transfer fee\n,100.00 ر.س,2.00 ر.س,93.00 ر.س,\n', 'SAR');
+  assert.deepEqual(report.lines.map(({ type, net }) => [type, net]), [[undefined, 9800], ['Transfer fee', -500]]);
+  assert.equal(report.total, 9300);
+});

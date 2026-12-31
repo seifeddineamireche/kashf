@@ -1,6 +1,6 @@
 import { KashfError } from './errors.js';
 import { currencyDecimals } from './money.js';
-import { checkTwice, clean, findPlaces, isSubtotal, isTotal, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
+import { checkTwice, clean, findPlaces, isSubtotal, isMoney, isTotal, quoted, readDelimited, readMoney, text, type Places, type Rows } from './table.js';
 import type { LineKind, SettlementLine, SettlementReport } from './types.js';
 
 /** The names of the columns in the report. Upper and lower case are the same. An empty name leaves a column out. */
@@ -94,7 +94,7 @@ export function readReportRows(rows: Rows, currency: string, options: ReportOpti
     const name = `row ${index + i + 2} of the report`;
     const cell = (column: Column): unknown => (at[column] < 0 ? undefined : row[at[column]]);
     if (MONEY.every((column) => text(cell(column)) === '')) return;
-    const words = Array.from(row, text).filter((word) => /\p{L}/u.test(word.toUpperCase().replace(currency, '')));
+    const words = Array.from(row, text).filter((word) => /\p{L}/u.test(word.toUpperCase().replace(currency, '')) && !isMoney(word, currency));
 
     const lineCurrency = text(cell('currency')).toUpperCase();
     if (lineCurrency !== '' && lineCurrency !== currency) {

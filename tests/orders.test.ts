@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { KashfError, readOrderRows, readOrdersCsv } from '../src/index.js';
+import { CURRENCY_DECIMALS, KashfError, readOrderRows, readOrdersCsv } from '../src/index.js';
 
 test('reads sales, refunds and payment IDs', () => {
   assert.deepEqual(readOrdersCsv('Order,Date,Amount,Refund,Payment_ID\r\n1001,2026-11-01,"1,000.50",,abc\r\n1002,2026-11-01,200,50,\r\n1003,2026-11-02,-30.00,,\r\n', 'SAR'), [
@@ -27,6 +27,25 @@ test('the columns can have other names, also in Arabic, below a title', () => {
 
 test('an order with several products has its amount in the first row only', () => {
   assert.deepEqual(readOrdersCsv('order,amount,product\n1,30.00,a\n1,,b\n1,,c\n\n2,0.00,free\n', 'SAR'), [{ ref: '1', amount: 3000 }]);
+});
+
+test('an amount can have its currency beside it, as a code or a sign', () => {
+  const read = (amount: string, currency = 'SAR') => readOrderRows([['order', 'amount'], ['1', amount]], currency)[0]!.amount;
+  for (const amount of ['SAR 1,200.50', '1,200.50 sar', '1,200.50 ر.س', '1,200.50 ر.س.\u200F', '\u200Fر.س.\u200F ١٬٢٠٠٫٥٠', '1200.50 ريال', 'SR 1200.50', 'SR1200.50', '\uFDFC1200.50', '\u20C1 1200.50']) {
+    assert.equal(read(amount), 120050, amount);
+  }
+  for (const amount of ['-SAR 50.00', 'SAR -50.00', '50.00- SAR', '50.00 SAR-', '(SAR 50.00)', 'SAR (50.00)', '(50.00 ر.س)']) assert.equal(read(amount), -5000, amount);
+  // The sign of another currency is refused, and so is one without an amount.
+  for (const amount of ['100.00 ر.ق', 'USD 100.00', '$100.00', 'SAR', 'SAR 100.00 SAR', '100.00 SARS']) assert.throws(() => read(amount), KashfError, amount);
+  // Every currency, as Arabic and English pages show it.
+  for (const [currency, decimals] of Object.entries(CURRENCY_DECIMALS)) {
+    for (const locale of ['ar-SA', 'ar-AE', 'ar-EG', 'en-US', 'en-GB']) {
+      for (const currencySign of ['standard', 'accounting'] as const) {
+        const amount = new Intl.NumberFormat(locale, { style: 'currency', currency, currencySign, minimumFractionDigits: decimals }).format(-1234.5);
+        assert.equal(read(amount, currency), -1234.5 * 10 ** decimals, `${locale} ${JSON.stringify(amount)}`);
+      }
+    }
+  }
 });
 
 test('the row with the sums is not an order', () => {
