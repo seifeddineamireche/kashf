@@ -39,9 +39,18 @@ export function formatAmount(minor: number, currency: string): string {
 
 const AMOUNT = /^([-\u2212]?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?$/;
 
+/** The digits and separators of Arabic and Persian text as in "1,200.50", without the marks that only set the direction. */
+function western(text: string): string {
+  return text
+    .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 15))
+    .replaceAll('\u066B', '.')
+    .replaceAll('\u066C', ',');
+}
+
 /**
  * An amount from a file to minor units: "1,200.50" in SAR gives 120050. Text with more decimals than the
- * currency has is refused. A number is rounded, because spreadsheet cells hold values like 4495.790000000001.
+ * currency has is refused. The digits can also be Arabic: "١٬٢٠٠٫٥٠". A number is rounded, because spreadsheet cells hold values like 4495.790000000001.
  */
 export function parseAmount(value: string | number, currency: string): number {
   const decimals = currencyDecimals(currency);
@@ -50,7 +59,7 @@ export function parseAmount(value: string | number, currency: string): number {
     // toFixed(6) first, so that 1.005 (stored as 1.00499999999999989…) rounds like the number on the screen.
     minor = Math.sign(value) * Math.round(Number(`${Math.abs(value).toFixed(6)}e${decimals}`));
   } else {
-    const match = AMOUNT.exec(value.trim());
+    const match = AMOUNT.exec(western(value).trim());
     const fraction = (match?.[3] ?? '').replace(/0+$/, '');
     if (!match || fraction.length > decimals) {
       throw new KashfError(`${JSON.stringify(value)} is not an amount in ${currency}`);

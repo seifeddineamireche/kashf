@@ -20,6 +20,16 @@ test('amounts are read and written with the decimals of the currency', () => {
   assert.throws(() => formatAmount(1.5, 'SAR'), KashfError);
 });
 
+test('amounts with Arabic or Persian digits are read too', () => {
+  for (const [text, minor] of [['١٬٢٠٠٫٥٠', 120050], ['١٢٠٠.٥', 120050], ['۱۲۳', 12300], ['\u061C-٥٠٫٠٠', -5000], ['\u200E-50.00\u200F', -5000]] as const) {
+    assert.equal(parseAmount(text, 'SAR'), minor, text);
+  }
+  for (const bad of ['١٬٢٠٫٥٠', '١٢،٥٠', '٫٥', '\u200F']) assert.throws(() => parseAmount(bad, 'SAR'), KashfError, bad);
+  for (const minor of [5, 123456789, -120050]) {
+    assert.equal(parseAmount(new Intl.NumberFormat('ar-SA', { minimumFractionDigits: 2 }).format(minor / 100), 'SAR'), minor);
+  }
+});
+
 test('an unknown currency is refused, also when it is the name of an object method', () => {
   for (const currency of ['XXX', 'sar', '', 'toString']) assert.throws(() => currencyDecimals(currency), KashfError);
 });
