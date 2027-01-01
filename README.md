@@ -77,11 +77,18 @@ If your columns have other names, give them with `--order-column`, `--amount-col
 | `--received` | What arrived in your bank |
 | `--payout-date 2026-11-03` | Only this payout, for the CSV file of **Generate report**, which holds many |
 | `--currency SAR` | Only this currency |
+| `--from 2026-11-01 --to 2026-11-07` | The days that the report covers, if your file has more orders. See below |
 | `--decimal-comma orders` | The amounts in your orders are written `1.200,50` or `1 200,50`, as in French spreadsheets |
 | `--orders-sheet Orders` | The sheet with your orders, if the Excel file has several |
 | `--lang ar` | The result in Arabic |
 | `--out issues.xlsx` | Writes the issues to a new Excel or CSV file. A file that exists is never replaced |
 | `--json` | Prints the whole result for another program |
+
+Your file may have the orders of a whole month, and the report only those of a week. With `--from` and `--to`, an order of
+another day is no issue when the report does not have it, but it is still compared when the report does. The day stands in a
+column `date`, or in the one that you name with `--date-column "Created at"`. kashf reads `2026-11-03`, `3 Nov 2026`,
+`November 3, 2026` and `03/11/2026`, with or without a time. When no date of the file shows whether the day or the month
+comes first, add `--date-order dmy` or `--date-order mdy`.
 
 The exit code is 0 when nothing is wrong, 1 when there are issues and 2 when something cannot be read. Your files stay on your
 computer: the command uses no network.
@@ -260,6 +267,7 @@ Use `other` for what belongs to no order, such as a transfer fee.
 | `totals` | Sales, refunds, chargebacks, fees, VAT, held, others and net |
 | `others` | Lines that belong to no order. They are counted, but not checked |
 | `feesNotChecked` | How many sales and refunds had no rate to check the fee with |
+| `outsidePeriod` | How many orders are not in the report because they are outside the `period` |
 
 `short` is positive when you got too little and negative when you got too much. Money is never counted twice: a fee that is
 too high is one issue that includes the VAT on the difference, and the bank transfer is compared with the report.
@@ -289,7 +297,14 @@ A row that starts with "Total" is skipped.
 
 By payment `id` when both sides have one, otherwise by `ref`. All sales of an order are added up, and so are its refunds, so
 an order that was captured in two parts is not an issue. Give the orders of the period that the report covers: an order that
-is not due yet is listed as `missing_sale`.
+is not due yet is listed as `missing_sale`. Or give all of them with their `date`, and the `period`:
+
+```ts
+const orders = readOrdersCsv(text, 'SAR', { date: 'Created at' });
+reconcile({ report, orders, period: { from: '2026-11-01', to: '2026-11-07' } });
+```
+
+An order of another day is then compared when the report has it, and is no issue when it does not.
 
 ### Rounding
 

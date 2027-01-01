@@ -53,6 +53,14 @@ export interface Order {
   id?: string;
   /** In minor units: positive for a sale, negative for a refund. */
   amount: number;
+  /** The day, such as "2026-11-03". A time after it is not read. Only needed with a `period`. */
+  date?: string;
+}
+
+/** The first and the last day, such as "2026-11-01". Without one of them, the period is open on that side. */
+export interface Period {
+  from?: string;
+  to?: string;
 }
 
 /** What your contract with the provider says. */
@@ -100,6 +108,11 @@ export interface ReconcileInput {
   orders: Order[];
   /** Your contract, or a function that gives the rates of a line. Without rates, fees and VAT are not checked. */
   rates?: Rates | ((line: SettlementLine) => Rates | undefined);
+  /**
+   * The days that the report covers. An order of another day is still compared with the report, but it is not an issue
+   * when it is missing there. Every order then needs a `date`.
+   */
+  period?: Period;
   /** What your bank received, in minor units. */
   received?: number;
   /** Rounding difference that is accepted in the fee and in the VAT of a line, in minor units. Default 1. */
@@ -130,4 +143,6 @@ export interface ReconcileResult {
   others: SettlementLine[];
   /** How many sales and refunds had no rates to check their fee with. */
   feesNotChecked: number;
+  /** How many orders are not in the report because they are outside the `period`. They are no issue. */
+  outsidePeriod: number;
 }

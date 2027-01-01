@@ -1,7 +1,8 @@
+import { isDay } from './dates.js';
 import { KashfError } from './errors.js';
 import { currencyDecimals, formatAmount } from './money.js';
 import { checkRates, expectedFee, percentOf } from './rates.js';
-import type { Issue, IssueType, LineKind, Order, ReconcileInput, ReconcileResult, SettlementLine } from './types.js';
+import type { Issue, IssueType, LineKind, Order, Period, ReconcileInput, ReconcileResult, SettlementLine } from './types.js';
 
 /**
  * Compares a provider's report with your orders, your contract and your bank account.
@@ -11,7 +12,7 @@ import type { Issue, IssueType, LineKind, Order, ReconcileInput, ReconcileResult
  * VAT on the difference, and the bank transfer is compared with the report, not with your orders again.
  */
 export function reconcile(input: ReconcileInput): ReconcileResult {
-  const { report, orders, received } = input;
+  const { report, orders, received, period } = input;
   const { currency, lines } = report;
   currencyDecimals(currency);
   const tolerance = input.tolerance ?? 1;
@@ -21,6 +22,8 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
   checkMoney(received, 'received');
   checkMoney(report.total, 'report.total');
   orders.forEach(checkOrder);
+  const isDue = inPeriod(period, orders);
+  let outsidePeriod = 0;
   const kinds = new Map(lines.map((line, i) => [line, checkLine(line, i)]));
   if (kinds.size !== lines.length) throw new KashfError('the same line object is in report.lines twice');
 
@@ -39,6 +42,16 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     });
   };
 
+  // The sum of these orders that the report should have. Those outside the period may come with another payout, so they
+  // only count when the report has them: when its sum is not that of the others alone.
+  const expect = (expected: Order[], found: number, missing: boolean): number => {
+    const due = expected.filter(isDue);
+    const without = sum(due.map((order) => order.amount));
+    if (!missing && (due.length === 0 || found !== without)) return sum(expected.map((order) => order.amount));
+    outsidePeriod += expected.length - due.length;
+    return without;
+  };
+
   // 1. Orders against sales and refunds. Sums are compared, not single lines: one order can be captured in
   //    several parts, and the lines of a report come in any order.
   for (const group of groupByOrder(orders, lines.filter((line) => kinds.get(line) === 'sale' || kinds.get(line) === 'refund'))) {
@@ -47,9 +60,10 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       id: firstOf(group.orders, 'id') ?? firstOf(group.lines, 'id')
     };
     const sales = group.lines.filter((line) => kinds.get(line) === 'sale');
-    const expected = sum(group.orders.map((order) => Math.max(order.amount, 0)));
+    const sold = group.orders.filter((order) => order.amount > 0);
     const paid = sum(sales.map((line) => line.amount));
-    if (expected > 0 && sales.length === 0) {
+    const expected = expect(sold, paid, sales.length === 0);
+    if (sales.length === 0 && sold.length > 0) {
       add('missing_sale', expected, about, [], `the sale of ${money(expected)} is not in the report.`, `عملية بيع بمبلغ ${money(expected)} غير موجودة في التقرير.`);
     } else if (expected === 0) {
       add('unknown_sale', -paid, about, sales, `the report has a sale of ${money(paid)} that is not in your orders.`, `في التقرير عملية بيع بمبلغ ${money(paid)} غير موجودة في طلباتك.`);
@@ -58,9 +72,10 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
     }
 
     const refunds = group.lines.filter((line) => kinds.get(line) === 'refund');
-    const refunded = -sum(group.orders.map((order) => Math.min(order.amount, 0))) || 0;
+    const returned = group.orders.filter((order) => order.amount < 0);
     const deducted = -sum(refunds.map((line) => line.amount)) || 0;
-    if (refunded > 0 && refunds.length === 0) {
+    const refunded = -expect(returned, -deducted, refunds.length === 0) || 0;
+    if (refunds.length === 0 && returned.length > 0) {
       add('missing_refund', -refunded, about, [], `your refund of ${money(refunded)} is not in the report.`, `المبلغ الذي أعدته للعميل ${money(refunded)} غير موجود في التقرير.`);
     } else if (refunded === 0) {
       add('unknown_refund', deducted, about, refunds, `the report deducts a refund of ${money(deducted)} that is not in your orders.`, `خصم التقرير مبلغاً معاداً قدره ${money(deducted)} غير موجود في طلباتك.`);
@@ -125,8 +140,23 @@ export function reconcile(input: ReconcileInput): ReconcileResult {
       net
     },
     others: of('other'),
-    feesNotChecked
+    feesNotChecked,
+    outsidePeriod
   };
+}
+
+/** Whether an order belongs to the period. Without a period, every order does. */
+function inPeriod(period: Period | undefined, orders: Order[]): (order: Order) => boolean {
+  if (!period || (period.from === undefined && period.to === undefined)) return () => true;
+  const { from = '', to = '9999-12-31' } = period;
+  for (const [name, value] of [['from', period.from], ['to', period.to]] as const) {
+    if (value !== undefined && !isDay(value)) throw new KashfError(`period.${name} must be a day such as 2026-11-03, got ${JSON.stringify(value)}`);
+  }
+  if (from > to) throw new KashfError(`the period ends on ${to}, before it starts on ${from}`);
+  orders.forEach((order, i) => {
+    if (typeof order.date !== 'string' || !isDay(order.date.slice(0, 10))) throw new KashfError(`orders[${i}].date must start with a day such as 2026-11-03, because there is a period`);
+  });
+  return ({ date }) => date!.slice(0, 10) >= from && date!.slice(0, 10) <= to;
 }
 
 interface Group {
