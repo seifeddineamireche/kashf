@@ -50,7 +50,7 @@ function pointed(text: string): string {
 }
 
 /** The digits and separators of Arabic and Persian text as in "1,200.50", without the marks that only set the direction. */
-function western(text: string): string {
+export function western(text: string): string {
   return text
     .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
     .replace(/[\u0660-\u0669\u06F0-\u06F9]/g, (digit) => String(digit.charCodeAt(0) & 15))

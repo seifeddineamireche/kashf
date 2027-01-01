@@ -10,6 +10,9 @@
   `د.إ`. Before, only the code was read, such as `SAR`.
 - New option `--decimal-comma` for files whose amounts are written `1.200,50` or `1 200,50`. In the library, it is `decimalComma`.
 - New options `--orders-sheet` and `--report-sheet` choose a sheet of an Excel file that has several.
+- New options `--from` and `--to` for a file with more orders than the report covers: an order of another day is no issue when
+  the report does not have it. `--date-column` names the column with the day. In the library, it is `period`, and `date` of an
+  order.
 
 ## 0.3.0
 

@@ -1,15 +1,16 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { isDay, type DateOrder } from './dates.js';
 import { KashfError } from './errors.js';
 import { issuesToCsv } from './export.js';
 import { formatAmount, parseAmount } from './money.js';
-import { readOrderRows, readOrdersCsv, type OrderColumns } from './orders.js';
+import { readOrderRows, readOrdersCsv, type OrderColumns, type OrderOptions } from './orders.js';
 import { reconcile } from './reconcile.js';
 import { readReportCsv, readReportRows, type ReportColumns, type ReportOptions } from './report.js';
 import { clean, quoted } from './table.js';
 import { readTabbyCsv } from './tabby.js';
-import type { LineKind, Order, Rates, ReconcileResult, SettlementReport } from './types.js';
+import type { LineKind, Order, Period, Rates, ReconcileResult, SettlementReport } from './types.js';
 import { issuesToXlsx, readTabbyXlsx, readXlsx } from './xlsx.js';
 
 export interface Terminal {
@@ -52,6 +53,12 @@ The columns of your orders, if they have other names:
   --amount-column <name>
   --refund-column <name>   what you gave back
   --id-column <name>       the payment ID of the provider
+  --date-column <name>     the day of the order, "date" without it. Only read with --from or --to
+
+The days that the report covers, if your file has more orders:
+  --from <date>            the first day, for example 2026-11-01
+  --to <date>              the last day. An order of another day is not an issue when the report does not have it
+  --date-order <dmy|mdy>   whether 03/11/2026 starts with the day or the month, if no other date shows it
 
 The files:
   --decimal-comma <file>   orders, report or both: the amounts are written 1.200,50 or 1 200,50
@@ -83,6 +90,10 @@ const OPTIONS = {
   'amount-column': { type: 'string' },
   'refund-column': { type: 'string' },
   'id-column': { type: 'string' },
+  'date-column': { type: 'string' },
+  from: { type: 'string' },
+  to: { type: 'string' },
+  'date-order': { type: 'string' },
   'decimal-comma': { type: 'string' },
   'orders-sheet': { type: 'string' },
   'report-sheet': { type: 'string' },
@@ -130,6 +141,7 @@ function check(args: string[], terminal: Terminal): number {
   const comma = values['decimal-comma'];
   if (comma !== undefined && !COMMA_FILES.includes(comma)) throw new KashfError(`--decimal-comma is ${COMMA_FILES.join(', ')}: the file with amounts such as 1.200,50`);
   if (provider === 'tabby' && comma !== undefined && comma !== 'orders') throw new KashfError('--decimal-comma orders is the only one for "kashf tabby": Tabby writes a point');
+  const period = periodOf(values);
   const target = values.out === undefined ? undefined : resolve(terminal.cwd, values.out);
   if (target !== undefined && !/\.(xlsx|csv)$/i.test(target)) throw new KashfError('--out needs a name that ends in .xlsx or .csv');
   // An existing file is never replaced: it could be the orders.
@@ -150,8 +162,9 @@ function check(args: string[], terminal: Terminal): number {
     ...(values['order-column'] !== undefined && { ref: values['order-column'] }),
     ...(values['amount-column'] !== undefined && { amount: values['amount-column'] }),
     ...(values['refund-column'] !== undefined && { refund: values['refund-column'] }),
-    ...(values['id-column'] !== undefined && { id: values['id-column'] })
-  }, comma === 'orders' || comma === 'both', values['orders-sheet']);
+    ...(values['id-column'] !== undefined && { id: values['id-column'] }),
+    ...(period && { date: values['date-column'] ?? 'date' })
+  }, { decimalComma: comma === 'orders' || comma === 'both', ...(period?.order && { dateOrder: period.order }) }, values['orders-sheet']);
   const money = (name: 'fixed' | 'max' | 'received'): number | undefined => {
     const value = values[name];
     if (value === undefined) return undefined;
@@ -166,7 +179,7 @@ function check(args: string[], terminal: Terminal): number {
   if (provider === 'report' && rates && rates.vatPercent > 0 && report.lines.some((line) => line.fee) && report.lines.every((line) => !line.vat)) {
     throw new KashfError('the report has no VAT on the fees. Name its column with --map "vat=...", or add --fee-includes-vat if the fee includes the VAT, or --vat 0 if there is none');
   }
-  const result = reconcile({ report, orders, ...(rates && { rates }), ...(received !== undefined && { received }) });
+  const result = reconcile({ report, orders, ...(period && { period: period.days }), ...(rates && { rates }), ...(received !== undefined && { received }) });
 
   if (target !== undefined) {
     // Excel reads the Arabic text of a CSV file only when it starts with a byte order mark.
@@ -200,6 +213,21 @@ function ratesOf(values: { percent?: string; vat?: string; 'refund-percent'?: st
     ...(max !== undefined && { max }),
     ...(refund !== undefined && { refundPercent: refund })
   };
+}
+
+/** The days of --from and --to, and how the dates of the orders are written. */
+function periodOf(values: { from?: string; to?: string; 'date-column'?: string; 'date-order'?: string }): { days: Period; order?: DateOrder } | undefined {
+  const { from, to, 'date-order': order } = values;
+  if (from === undefined && to === undefined) {
+    for (const name of ['date-column', 'date-order'] as const) if (values[name] !== undefined) throw new KashfError(`--${name} needs --from or --to: the dates are only read for a period`);
+    return undefined;
+  }
+  for (const name of ['from', 'to'] as const) {
+    if (values[name] !== undefined && !isDay(values[name])) throw new KashfError(`--${name} ${values[name]} is not a day such as 2026-11-03`);
+  }
+  if (from !== undefined && to !== undefined && from > to) throw new KashfError(`--to ${to} is before --from ${from}`);
+  if (order !== undefined && order !== 'dmy' && order !== 'mdy') throw new KashfError('--date-order is dmy for 25/11/2026 or mdy for 11/25/2026');
+  return { days: { ...(from !== undefined && { from }), ...(to !== undefined && { to }) }, ...(order && { order }) };
 }
 
 /** The CSV file of Tabby can hold many payouts, but a bank transfer belongs to one of them. */
@@ -283,8 +311,9 @@ function pairs(option: string, values: string[] | undefined, keys: readonly stri
   });
 }
 
-function oneSheet(bytes: Uint8Array, what: 'orders' | 'report', name: string | undefined): readonly (readonly unknown[])[] {
+function oneSheet(bytes: Uint8Array, what: 'orders' | 'report', name: string | undefined, dates = false): readonly (readonly unknown[])[] {
   const sheets = readXlsx(bytes);
+  if (dates && sheets.some((sheet) => sheet.date1904)) throw new KashfError('the file counts its dates from 1904, which is not supported here: save it as CSV');
   const names = quoted(sheets.map((sheet) => sheet.name));
   if (name !== undefined) {
     const sheet = sheets.find((other) => clean(other.name) === clean(name));
@@ -300,15 +329,16 @@ function decodeCsv(bytes: Uint8Array, name: string, what: 'orders' | 'report', s
   return decode(bytes, name);
 }
 
-function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns, decimalComma: boolean, sheet: string | undefined): Order[] {
+function readOrders(bytes: Uint8Array, name: string, currency: string, columns: OrderColumns, options: OrderOptions, sheet: string | undefined): Order[] {
   try {
-    if (!isXlsx(bytes)) return readOrdersCsv(decodeCsv(bytes, name, 'orders', sheet), currency, columns, { decimalComma });
-    return readOrderRows(oneSheet(bytes, 'orders', sheet), currency, columns, { decimalComma });
+    if (!isXlsx(bytes)) return readOrdersCsv(decodeCsv(bytes, name, 'orders', sheet), currency, columns, options);
+    return readOrderRows(oneSheet(bytes, 'orders', sheet, columns.date !== undefined), currency, columns, options);
   } catch (error) {
     if (!(error instanceof KashfError)) throw error;
     let hint = '';
-    if (error.message.startsWith('no row of the orders')) hint = '. Name your columns with --order-column and --amount-column';
-    if (!decimalComma && COMMA_AMOUNT.test(error.message)) hint = '. If the comma stands before the decimals, add --decimal-comma orders';
+    if (error.message.startsWith('no row of the orders')) hint = `. Name your columns with --order-column and --amount-column${columns.date === undefined ? '' : ', and the one with the day with --date-column'}`;
+    if (error.message.startsWith('the dates can start')) hint = ': for 25/11/2026 add --date-order dmy, for 11/25/2026 add --date-order mdy';
+    if (!options.decimalComma && COMMA_AMOUNT.test(error.message)) hint = '. If the comma stands before the decimals, add --decimal-comma orders';
     throw new KashfError(`${name}: ${error.message}${hint}`);
   }
 }
@@ -356,6 +386,7 @@ const TEXT = {
     less: (money: string) => `In total you got ${money} too little.`,
     more: (money: string) => `In total you got ${money} too much.`,
     even: 'The issues cancel each other out.',
+    outside: (count: number) => (count === 1 ? '1 order of another day is not in the report, which is no issue.' : `${count} orders of other days are not in the report, which is no issue.`),
     noRates: 'The fees were not checked. Give the rates of your contract with --percent and --vat.',
     noRefundRate: 'The fees on refunds were not checked. Give the part that comes back with --refund-percent.'
   },
@@ -374,6 +405,7 @@ const TEXT = {
     less: (money: string) => `المجموع: وصلك أقل من حقك بمبلغ ${money}.`,
     more: (money: string) => `المجموع: وصلك أكثر من حقك بمبلغ ${money}.`,
     even: 'الملاحظات تلغي بعضها، ولا يوجد فرق في المجموع.',
+    outside: (count: number) => `طلبات من أيام أخرى غير موجودة في التقرير: ${count}. هذا ليس خطأً.`,
     noRates: 'لم تُفحص العمولة. اكتب نسبة عقدك مع --percent و --vat.',
     noRefundRate: 'لم تُفحص العمولة على المبالغ المعادة. اكتب النسبة التي ترجع إليك مع --refund-percent.'
   }
@@ -403,6 +435,7 @@ function summary(result: ReconcileResult, language: Language, received: number |
     lines.push(text.issues(result.issues.length), ...result.issues.map((issue) => `- ${issue.message[language]}`), '');
     lines.push(result.short === 0 ? text.even : result.short > 0 ? text.less(money(result.short)) : text.more(money(-result.short)));
   }
+  if (result.outsidePeriod > 0) lines.push('', text.outside(result.outsidePeriod));
   if (result.feesNotChecked > 0) lines.push('', rates ? text.noRefundRate : text.noRates);
   return lines.join('\n');
 }
